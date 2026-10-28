@@ -485,7 +485,7 @@ window.addEventListener('resize', () => {
 // ---------- folder actions ----------
 
 async function newFolder() {
-  const name = prompt('New folder name');
+  const name = await askText('New folder', { placeholder: 'Folder name', action: 'Create' });
   if (!name?.trim()) return;
   try {
     const { category } = await api('/api/categories', { method: 'POST', body: { name } });
@@ -497,7 +497,7 @@ async function newFolder() {
 }
 
 async function newSubfolder(parent) {
-  const name = prompt(`New subfolder in ${parent.name}`);
+  const name = await askText(`New subfolder in ${parent.name}`, { placeholder: 'Subfolder name', action: 'Create' });
   if (!name?.trim()) return;
   try {
     const { category } = await api('/api/categories', { method: 'POST', body: { name, parent: parent.name } });
@@ -509,7 +509,7 @@ async function newSubfolder(parent) {
 }
 
 async function renameFolder(cat) {
-  const name = prompt('Rename folder (use the name of another folder to merge into it)', labelOf(cat));
+  const name = await askText('Rename folder', { value: labelOf(cat), label: "To merge, use another folder's name", action: 'Rename' });
   if (!name || name.trim() === labelOf(cat)) return;
   try {
     const { category } = await api(`/api/categories/${encodeURIComponent(cat.name)}`, { method: 'PATCH', body: { name } });
@@ -521,7 +521,7 @@ async function renameFolder(cat) {
 }
 
 async function describeFolder(cat) {
-  const description = prompt('What belongs in this folder? (Claude uses this when sorting)', cat.description || '');
+  const description = await askText('Folder description', { value: cat.description || '', label: 'What belongs in this folder? Claude uses this when sorting', multiline: true });
   if (description == null) return;
   try {
     await api(`/api/categories/${encodeURIComponent(cat.name)}`, { method: 'PATCH', body: { description } });
@@ -626,7 +626,7 @@ function renderViewer() {
       onchange: async (e) => {
         let category = e.target.value;
         if (category === '__new') {
-          category = prompt('New folder name');
+          category = await askText('New folder', { placeholder: 'Folder name', action: 'Create & move' });
           if (!category) return renderViewer();
         }
         try {
@@ -796,6 +796,40 @@ function closeSheet() {
   openSheetState = null;
   backdrop.remove();
   onClose?.();
+}
+
+/**
+ * Asks for a line of text in a small sheet. Resolves to the text, or null if cancelled.
+ * (window.prompt() doesn't exist in the desktop app, so every question goes through this.)
+ */
+function askText(title, { label, value = '', placeholder = '', action = 'Save', multiline = false } = {}) {
+  return new Promise((resolve) => {
+    let answer = null;
+    const input = el(multiline ? 'textarea' : 'input', {
+      class: 'field-input',
+      value,
+      placeholder,
+      rows: multiline ? 3 : undefined,
+      'aria-label': label || title,
+      onkeydown: (e) => e.key === 'Enter' && !(multiline && e.shiftKey) && (e.preventDefault(), submit()),
+    });
+    const submit = () => {
+      answer = input.value;
+      closeSheet();
+    };
+    openSheet(
+      title,
+      el(
+        'form',
+        { class: 'sheet-body', onsubmit: (e) => (e.preventDefault(), submit()) },
+        el('div', { class: 'field' }, label && el('label', {}, label), input),
+        el('div', { class: 'sheet-actions' }, el('button', { type: 'button', class: 'pill', onclick: () => closeSheet() }, 'Cancel'), el('button', { type: 'submit', class: 'pill solid' }, action)),
+      ),
+      { onClose: () => resolve(answer) },
+    );
+    input.focus();
+    input.select?.();
+  });
 }
 
 function closeIcon() {
