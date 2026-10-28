@@ -66,9 +66,13 @@ jobs:
 
   # Publishes a GitHub Release whenever package.json has a version number that
   # hasn't been released yet (or when a vX.Y.Z tag is pushed by hand).
+  # The Microsoft Store package goes into a separate *draft* release, which only
+  # the repository's owner can see: easy to download for Partner Center, but not
+  # offered to the public (it can't be installed directly).
+  # Running the workflow by hand (Actions → Build desktop app → Run workflow)
+  # rebuilds that draft for the current version.
   release:
     needs: build
-    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -84,12 +88,12 @@ jobs:
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
-      - if: steps.version.outputs.new == 'true'
+      - if: steps.version.outputs.new == 'true' || github.event_name == 'workflow_dispatch'
         uses: actions/download-artifact@v8
         with:
           path: installers
           merge-multiple: true
-      - if: steps.version.outputs.new == 'true'
+      - if: steps.version.outputs.new == 'true' && github.event_name == 'push'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.version.outputs.tag }}
@@ -112,3 +116,14 @@ jobs:
 
             First launch on a Mac: open Magpie, click **Done** when macOS says it can't verify the app, then go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. You only do this once.
             On Windows, if you see "Windows protected your PC", click **More info → Run anyway**.
+      - if: steps.version.outputs.new == 'true' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: store-${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Microsoft Store package ${{ steps.version.outputs.tag }}
+          draft: true
+          files: installers/*.appx
+          body: |
+            The package to upload in Partner Center (**Apps and games → Magpie Library → Start update → Packages**).
+            This draft is only visible to you. Leave it as a draft: the .appx can't be installed directly, Microsoft signs it when it goes into the Store.

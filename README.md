@@ -102,7 +102,7 @@ To publish a new version:
 
 ## Microsoft Store
 
-Every build on GitHub also makes **Magpie-<version>-microsoft-store.appx**. Find it under **Artifacts** on that build's page on the **Actions** tab. That's the package to upload in Partner Center (**Submission → Packages**). Microsoft signs it, so Store users never see the "Windows protected your PC" warning. It isn't meant for installing directly, which is why it isn't attached to releases.
+Each new version also makes **Magpie-<version>-microsoft-store.appx** and puts it in a **draft** release called *Microsoft Store package vX.Y.Z* at the top of the **Releases** page. Drafts are only visible to you. Download the .appx from there and upload it in Partner Center (**Submission → Packages**); leave the draft unpublished. Microsoft signs the package, so Store users never see the "Windows protected your PC" warning. To rebuild the draft for the current version, run the workflow by hand: **Actions → Build desktop app → Run workflow**.
 
 The Store identity (name, publisher) is set under `build.appx` in `package.json`. The listing text, privacy policy link and screenshot guidance are in [`store/microsoft-store-listing.md`](store/microsoft-store-listing.md). The privacy policy itself is [`PRIVACY.md`](PRIVACY.md).
 
