@@ -215,6 +215,8 @@ export async function renameCategory(oldName, newName, description) {
       (c) => c !== cat && (c.parent || null) === (cat.parent || null) && keyOf(labelOf(c)) === keyOf(wanted),
     );
     if (target) {
+      // A pinned folder merged into another keeps its place at the front.
+      if (cat.pinnedAt && !target.pinnedAt) target.pinnedAt = cat.pinnedAt;
       for (const item of categoryItems(oldName)) await moveItem(item.id, target.name, { quiet: true });
       if (state.categories[oldName]) await removeCategory(oldName);
       events.emit('categories');
@@ -244,6 +246,20 @@ export async function renameCategory(oldName, newName, description) {
       }
     }
   }
+  save();
+  events.emit('categories');
+  return cat;
+}
+
+/** Pinned folders come first in the folder bar, in the order you pinned them. */
+export function pinCategory(name, pinned) {
+  const cat = state.categories[name];
+  if (!cat) throw httpError(404, 'Folder not found');
+  if (pinned) {
+    cat.pinnedAt ??= new Date().toISOString();
+    // A folder you've pinned is clearly yours: never tidied away when empty.
+    if (!cat.permanent) cat.createdBy = 'you';
+  } else delete cat.pinnedAt;
   save();
   events.emit('categories');
   return cat;

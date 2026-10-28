@@ -13,7 +13,26 @@ const state = {
   query: '',
   previews: new Map(), // local object URLs shown while an upload is being sorted
   viewer: null, // { id, ids }
+  selected: new Set(), // tiles picked with Cmd/Ctrl/Shift-click
+  lastPicked: null,
+  prefs: loadPrefs(), // grid size and sort order, remembered on this computer
 };
+
+function loadPrefs() {
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem('view') || '{}');
+  } catch {}
+  return { size: ['s', 'm', 'l'].includes(saved.size) ? saved.size : 'm', sort: ['new', 'old', 'name'].includes(saved.sort) ? saved.sort : 'new' };
+}
+
+function setPref(key, value) {
+  state.prefs[key] = value;
+  try {
+    localStorage.setItem('view', JSON.stringify(state.prefs));
+  } catch {}
+  render();
+}
 
 // ---------- tiny DOM helper (text is always set as text, never HTML) ----------
 
@@ -54,6 +73,25 @@ function formatBytes(n) {
   return `${n.toFixed(n < 10 && i ? 1 : 0)} ${u[i]}`;
 }
 
+// Small line icons. The markup is fixed here, never built from data.
+const ICONS = {
+  pin: '<path d="M9.5 3.5h5l-.8 6.2 3.3 3.3H7l3.3-3.3z"/><path d="M12 13v7.5"/>',
+  heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20z"/>',
+  check: '<path d="m5.5 12.5 4.2 4.2 8.8-9.4"/>',
+  sizeS: '<rect x="4" y="4" width="4" height="4" rx="1"/><rect x="10" y="4" width="4" height="4" rx="1"/><rect x="16" y="4" width="4" height="4" rx="1"/><rect x="4" y="10" width="4" height="4" rx="1"/><rect x="10" y="10" width="4" height="4" rx="1"/><rect x="16" y="10" width="4" height="4" rx="1"/><rect x="4" y="16" width="4" height="4" rx="1"/><rect x="10" y="16" width="4" height="4" rx="1"/><rect x="16" y="16" width="4" height="4" rx="1"/>',
+  sizeM: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+  sizeL: '<rect x="4" y="4" width="16" height="16" rx="2"/>',
+};
+
+function icon(name, cls = '') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  if (cls) svg.setAttribute('class', cls);
+  svg.innerHTML = ICONS[name];
+  return svg;
+}
+
 const KIND_LABEL = { image: 'Image', font: 'Font', pdf: 'PDF', video: 'Video', link: 'Link', note: 'Note', file: 'File' };
 
 // ---------- routing ----------
@@ -61,6 +99,7 @@ const KIND_LABEL = { image: 'Image', font: 'Font', pdf: 'PDF', video: 'Video', l
 function route() {
   const hash = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
   if (hash === 'folders') return { view: 'folders' };
+  if (hash === 'favorites') return { view: 'favorites' };
   if (hash.startsWith('f/')) return { view: 'folder', name: hash.slice(2) };
   return { view: 'all' };
 }
@@ -96,9 +135,50 @@ function folderOptions(selected) {
   ]);
 }
 
+/** Newest first: for folder previews and anything else that wants recency. */
 function sortedItems() {
   return [...state.items.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
+
+const titleOf = (i) => (i.title || i.originalName || '').toLowerCase();
+const SORTS = {
+  new: (a, b) => b.createdAt.localeCompare(a.createdAt),
+  old: (a, b) => a.createdAt.localeCompare(b.createdAt),
+  name: (a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true }) || b.createdAt.localeCompare(a.createdAt),
+};
+
+const isFavorite = (item) => item.favorite === true;
+const pinned = () => state.categories.filter((c) => c.pinnedAt).sort((a, b) => a.pinnedAt.localeCompare(b.pinnedAt));
+
+// ---------- colour search: typing or picking "#e85d2f" finds things with a similar colour ----------
+
+const HEX = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i;
+
+function hexToLab(hex) {
+  let h = hex.replace('#', '');
+  if (h.length === 3) h = [...h].map((c) => c + c).join('');
+  const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const [r, g, b] = [0, 2, 4].map((i) => lin(parseInt(h.slice(i, i + 2), 16)));
+  const xyz = [(r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047, r * 0.2126 + g * 0.7152 + b * 0.0722, (r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883];
+  const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  const [fx, fy, fz] = xyz.map(f);
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+}
+
+/** How far an item's closest colour is from `lab` (0 = identical). */
+function colorDistance(item, lab) {
+  let best = Infinity;
+  for (const c of item.colors || []) {
+    if (!HEX.test(c)) continue;
+    const [l, a, b] = hexToLab(c);
+    best = Math.min(best, Math.hypot(l - lab[0], a - lab[1], b - lab[2]));
+  }
+  return best;
+}
+
+const COLOR_MATCH = 22; // roughly "clearly the same colour family"
+// Only with the # (a search for "bed" or "add" is a word, not a colour).
+const colorQuery = () => (state.query.startsWith('#') && HEX.test(state.query) ? state.query.toLowerCase() : null);
 
 function matches(item, terms) {
   if (!terms.length) return true;
@@ -110,8 +190,20 @@ function matches(item, terms) {
 }
 
 function visibleItems(r = route()) {
+  const inView = (i) => (r.view === 'folder' ? inFolder(i, r.name) : r.view === 'favorites' ? isFavorite(i) : true);
+  const color = colorQuery();
+  if (color) {
+    // Closest colours first, whatever the sort setting.
+    const lab = hexToLab(color);
+    return [...state.items.values()]
+      .filter(inView)
+      .map((i) => [i, colorDistance(i, lab)])
+      .filter(([, d]) => d <= COLOR_MATCH)
+      .sort((a, b) => a[1] - b[1])
+      .map(([i]) => i);
+  }
   const terms = state.query.toLowerCase().split(/\s+/).filter(Boolean);
-  return sortedItems().filter((i) => (r.view !== 'folder' || inFolder(i, r.name)) && matches(i, terms));
+  return [...state.items.values()].filter((i) => inView(i) && matches(i, terms)).sort(SORTS[state.prefs.sort]);
 }
 
 // ---------- tiles ----------
@@ -181,25 +273,56 @@ function tileMedia(item) {
 function buildTile(item) {
   const media = el('div', { class: 'media', style: { aspectRatio: `1 / ${ratioOf(item)}` } }, tileMedia(item));
 
+  const selected = state.selected.has(item.id);
   const tile = el(
     'div',
     {
-      class: `tile ${item.status}`,
+      class: `tile ${item.status}${selected ? ' selected' : ''}`,
       tabIndex: 0,
       role: 'button',
       'aria-label': item.title || 'Item',
+      'aria-pressed': state.selected.size ? String(selected) : null,
       'data-id': item.id,
       draggable: item.status !== 'processing',
-      onclick: () => openViewer(item.id),
+      onclick: (e) => {
+        // Cmd/Ctrl-click picks a tile, Shift-click picks a range; once something
+        // is picked, plain clicks pick too, until you clear the selection.
+        if (e.shiftKey) return pickRange(item.id);
+        if (e.metaKey || e.ctrlKey || state.selected.size) return togglePick(item.id);
+        openViewer(item.id);
+      },
       onkeydown: (e) => e.key === 'Enter' && openViewer(item.id),
       ondragstart: (e) => {
-        e.dataTransfer.setData(ITEM_DRAG, item.id);
+        // Dragging a picked tile takes every picked tile with it.
+        const ids = state.selected.has(item.id) ? [...state.selected] : [item.id];
+        e.dataTransfer.setData(ITEM_DRAG, ids.join(','));
         e.dataTransfer.effectAllowed = 'move';
         document.body.classList.add('dragging-item');
       },
       ondragend: () => document.body.classList.remove('dragging-item'),
     },
     media,
+    el(
+      'button',
+      {
+        class: 'tile-pick',
+        title: selected ? 'Deselect' : 'Select',
+        'aria-label': selected ? 'Deselect' : 'Select',
+        onclick: (e) => (e.stopPropagation(), e.shiftKey ? pickRange(item.id) : togglePick(item.id)),
+      },
+      icon('check'),
+    ),
+    item.status !== 'processing' &&
+      el(
+        'button',
+        {
+          class: `tile-fav${isFavorite(item) ? ' on' : ''}`,
+          title: isFavorite(item) ? 'Remove from Favourites' : 'Add to Favourites',
+          'aria-label': isFavorite(item) ? 'Remove from Favourites' : 'Add to Favourites',
+          onclick: (e) => (e.stopPropagation(), setFavorite([item.id], !isFavorite(item))),
+        },
+        icon('heart'),
+      ),
   );
   // Let the tile itself be dragged, not the picture inside it.
   tile.querySelectorAll('img').forEach((img) => (img.draggable = false));
@@ -219,7 +342,7 @@ function buildTile(item) {
 }
 
 function tileFor(item) {
-  const sig = [item.status, item.thumbSrc, item.src, item.title, item.category, state.previews.has(item.id)].join('|');
+  const sig = [item.status, item.thumbSrc, item.src, item.title, item.category, state.previews.has(item.id), isFavorite(item), state.selected.has(item.id), state.selected.size > 0].join('|');
   const cached = tileCache.get(item.id);
   if (cached && cached.sig === sig) return cached.node;
   const node = buildTile(item);
@@ -233,9 +356,12 @@ const PAGE = 90;
 let grid = null;
 let gridObserver = null;
 
+const TILE_WIDTH = { s: 180, m: 270, l: 420 };
+
 function columnCount(width) {
-  if (width < 520) return 2;
-  return Math.max(2, Math.min(7, Math.floor((width + 14) / 270)));
+  const size = state.prefs.size;
+  if (width < 520) return size === 'l' ? 1 : size === 's' ? 3 : 2;
+  return Math.max(2, Math.min(size === 's' ? 10 : 7, Math.floor((width + 14) / TILE_WIDTH[size])));
 }
 
 function renderGrid(items, keepShown) {
@@ -284,30 +410,116 @@ function dropTarget(node, folderName) {
     e.preventDefault();
     e.stopPropagation();
     node.classList.remove('drop-here');
-    const id = e.dataTransfer.getData(ITEM_DRAG);
-    if (!id || state.items.get(id)?.category === folderName) return;
-    try {
-      await api(`/api/items/${id}`, { method: 'PATCH', body: { category: folderName } });
-      toast(`Moved to ${displayPath(folderName)}`);
-    } catch (err) {
-      toast(err.message);
-    }
+    const ids = e.dataTransfer.getData(ITEM_DRAG).split(',').filter(Boolean);
+    moveItems(ids, folderName);
   });
   return node;
 }
 
+/** Moves items into a folder (made if new) and says so once. */
+async function moveItems(ids, folderName) {
+  const todo = ids.filter((id) => state.items.has(id) && state.items.get(id).category !== folderName);
+  if (!todo.length) return;
+  try {
+    for (const id of todo) await api(`/api/items/${id}`, { method: 'PATCH', body: { category: folderName } });
+    if (todo.some((id) => state.selected.has(id))) clearPicks();
+    toast(todo.length === 1 ? `Moved to ${displayPath(folderName)}` : `Moved ${todo.length} items to ${displayPath(folderName)}`);
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function setFavorite(ids, favorite) {
+  try {
+    for (const id of ids) await api(`/api/items/${id}`, { method: 'PATCH', body: { favorite } });
+    if (ids.length > 1) toast(favorite ? `Added ${ids.length} items to Favourites` : `Removed ${ids.length} items from Favourites`);
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function setPinned(cat, pin) {
+  try {
+    await api(`/api/categories/${encodeURIComponent(cat.name)}`, { method: 'PATCH', body: { pinned: pin } });
+    toast(pin ? `Pinned ${displayPath(cat.name)}` : `Unpinned ${displayPath(cat.name)}`);
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+/** Right-click on a folder chip or card. */
+function folderMenu(cat) {
+  return (e) => {
+    e.preventDefault();
+    showMenu(e.clientX, e.clientY, [
+      { label: cat.pinnedAt ? 'Unpin' : 'Pin to front', run: () => setPinned(cat, !cat.pinnedAt) },
+      { label: 'Open', run: () => (location.hash = folderHref(cat.name)) },
+      !cat.permanent && { label: 'Rename…', run: () => renameFolder(cat) },
+    ]);
+  };
+}
+
+/** `active` is the open folder's name, or 'favorites', or null for Everything. */
 function chipsRow(active) {
   const c = counts();
   const total = state.items.size;
+  const favs = [...state.items.values()].filter(isFavorite).length;
   const top = active?.split('/')[0];
+  const pins = pinned();
   const cats = state.categories
-    .filter((cat) => !cat.parent)
+    .filter((cat) => !cat.parent && !cat.pinnedAt)
     .sort((a, b) => (a.name === 'Unsorted') - (b.name === 'Unsorted') || a.name.localeCompare(b.name));
+  const chip = (cat, label, on) =>
+    dropTarget(
+      el(
+        'a',
+        { class: `chip ${on ? 'on' : ''}${cat.pinnedAt ? ' pinned' : ''}`, href: folderHref(cat.name), oncontextmenu: folderMenu(cat), title: cat.pinnedAt ? 'Pinned · right-click to unpin' : 'Right-click to pin' },
+        cat.pinnedAt && icon('pin', 'pin'),
+        label,
+        el('span', {}, cat.parent ? c.get(cat.name) || 0 : totalIn(cat.name, c)),
+      ),
+      cat.name,
+    );
   return el(
     'div',
-    { class: 'chips' },
-    el('a', { class: `chip ${active ? '' : 'on'}`, href: '#/' }, 'Everything', el('span', {}, total)),
-    cats.map((cat) => dropTarget(el('a', { class: `chip ${top === cat.name ? 'on' : ''}`, href: folderHref(cat.name) }, cat.name, el('span', {}, totalIn(cat.name, c))), cat.name)),
+    { class: 'bar' },
+    el(
+      'div',
+      { class: 'chips' },
+      el('a', { class: `chip ${active ? '' : 'on'}`, href: '#/' }, 'Everything', el('span', {}, total)),
+      (favs > 0 || active === 'favorites') && el('a', { class: `chip fav ${active === 'favorites' ? 'on' : ''}`, href: '#/favorites' }, icon('heart', 'heart'), 'Favourites', el('span', {}, favs)),
+      pins.map((cat) => chip(cat, displayPath(cat.name), cat.parent ? active === cat.name : top === cat.name)),
+      pins.length > 0 && cats.length > 0 && el('span', { class: 'chip-gap', 'aria-hidden': 'true' }),
+      cats.map((cat) => chip(cat, cat.name, top === cat.name)),
+    ),
+    viewTools(),
+  );
+}
+
+/** Grid size and sort order. */
+function viewTools() {
+  const sizes = [
+    ['s', 'sizeS', 'Small tiles'],
+    ['m', 'sizeM', 'Medium tiles'],
+    ['l', 'sizeL', 'Large tiles'],
+  ];
+  return el(
+    'div',
+    { class: 'view-tools' },
+    el(
+      'select',
+      { class: 'sort', 'aria-label': 'Sort', title: 'Sort', onchange: (e) => setPref('sort', e.target.value) },
+      [
+        ['new', 'Newest first'],
+        ['old', 'Oldest first'],
+        ['name', 'Name A–Z'],
+      ].map(([v, label]) => el('option', { value: v, selected: state.prefs.sort === v }, label)),
+    ),
+    el(
+      'div',
+      { class: 'sizes', role: 'group', 'aria-label': 'Tile size' },
+      sizes.map(([v, ic, label]) => el('button', { class: state.prefs.size === v ? 'on' : '', title: label, 'aria-label': label, 'aria-pressed': String(state.prefs.size === v), onclick: () => setPref('size', v) }, icon(ic))),
+    ),
   );
 }
 
@@ -319,7 +531,10 @@ function subfolderRow(parent, active) {
     { class: 'chips subchips' },
     dropTarget(el('a', { class: `chip ${active === parent.name ? 'on' : ''}`, href: folderHref(parent.name) }, `All ${parent.name.toLowerCase()}`, el('span', {}, totalIn(parent.name, c))), parent.name),
     subfoldersOf(parent.name).map((sub) =>
-      dropTarget(el('a', { class: `chip ${active === sub.name ? 'on' : ''}`, href: folderHref(sub.name) }, labelOf(sub), el('span', {}, c.get(sub.name) || 0)), sub.name),
+      dropTarget(
+        el('a', { class: `chip ${active === sub.name ? 'on' : ''}${sub.pinnedAt ? ' pinned' : ''}`, href: folderHref(sub.name), oncontextmenu: folderMenu(sub) }, sub.pinnedAt && icon('pin', 'pin'), labelOf(sub), el('span', {}, c.get(sub.name) || 0)),
+        sub.name,
+      ),
     ),
     el('button', { class: 'chip ghost', onclick: () => newSubfolder(parent) }, '+ Subfolder'),
   );
@@ -351,6 +566,7 @@ function folderHeading(cat, n) {
   const tools = el(
     'div',
     { class: 'tools' },
+    el('button', { class: `pill pin-toggle${cat.pinnedAt ? ' on' : ''}`, 'aria-pressed': String(Boolean(cat.pinnedAt)), onclick: () => setPinned(cat, !cat.pinnedAt) }, icon('pin'), cat.pinnedAt ? 'Pinned' : 'Pin'),
     !cat.permanent && el('button', { class: 'pill', onclick: () => renameFolder(cat) }, 'Rename'),
     el('button', { class: 'pill', onclick: () => describeFolder(cat) }, cat.description ? 'Edit description' : 'Add description'),
     cat.permanent && el('button', { class: 'pill', onclick: () => newSubfolder(cat) }, 'New subfolder'),
@@ -371,21 +587,46 @@ function foldersView() {
   const c = counts();
   const latestBy = new Map();
   const previews = new Map();
+  const note = (key, item) => {
+    if (!latestBy.has(key)) latestBy.set(key, item.createdAt);
+    const list = previews.get(key) || [];
+    if (list.length < 4 && imageFor(item)) list.push(imageFor(item));
+    previews.set(key, list);
+  };
   for (const item of sortedItems()) {
     if (!item.category) continue;
-    const top = item.category.split('/')[0];
-    if (!latestBy.has(top)) latestBy.set(top, item.createdAt);
-    const list = previews.get(top) || [];
-    if (list.length < 4 && imageFor(item)) list.push(imageFor(item));
-    previews.set(top, list);
+    note(item.category.split('/')[0], item);
+    if (item.category.includes('/')) note(item.category, item);
   }
   const terms = state.query.toLowerCase().split(/\s+/).filter(Boolean);
+  const matchesQuery = (cat) => terms.every((t) => `${cat.name} ${cat.description}`.toLowerCase().includes(t));
+  const pins = pinned().filter(matchesQuery);
   const cats = state.categories
-    .filter((cat) => !cat.parent)
-    .filter((cat) => terms.every((t) => `${cat.name} ${cat.description}`.toLowerCase().includes(t)))
+    .filter((cat) => !cat.parent && !cat.pinnedAt)
+    .filter(matchesQuery)
     .sort((a, b) => (latestBy.get(b.name) || b.createdAt).localeCompare(latestBy.get(a.name) || a.createdAt));
 
-  if (!cats.length) {
+  const card = (cat) => {
+    const imgs = previews.get(cat.name) || [];
+    const cls = ['', 'one', 'two', 'three', ''][imgs.length];
+    const collage = el(
+      'div',
+      { class: `collage ${cls}` },
+      imgs.length
+        ? imgs.map((src) => el('div', { style: { backgroundImage: `url("${src}")` } }))
+        : el('div', { class: 'glyph', style: { gridColumn: '1 / -1', gridRow: '1 / -1' } }, cat.name === 'Fonts' ? 'Aa' : labelOf(cat)[0]),
+    );
+    const subs = subfoldersOf(cat.name).length;
+    return el(
+      'a',
+      { class: 'folder', href: folderHref(cat.name), oncontextmenu: folderMenu(cat) },
+      collage,
+      el('h3', {}, cat.pinnedAt && icon('pin', 'pin'), displayPath(cat.name)),
+      el('p', {}, [plural(totalIn(cat.name, c), 'item'), subs && plural(subs, 'subfolder')].filter(Boolean).join(' · ')),
+    );
+  };
+
+  if (!cats.length && !pins.length) {
     return el(
       'div',
       { class: 'quiet' },
@@ -404,29 +645,11 @@ function foldersView() {
       el('p', {}, plural(state.categories.filter((cat) => !cat.parent).length, 'folder')),
       el('div', { class: 'tools' }, el('button', { class: 'pill', onclick: newFolder }, 'New folder')),
     ),
-    el(
-      'div',
-      { class: 'folders' },
-      cats.map((cat) => {
-        const imgs = previews.get(cat.name) || [];
-        const cls = ['', 'one', 'two', 'three', ''][imgs.length];
-        const collage = el(
-          'div',
-          { class: `collage ${cls}` },
-          imgs.length
-            ? imgs.map((src) => el('div', { style: { backgroundImage: `url("${src}")` } }))
-            : el('div', { class: 'glyph', style: { gridColumn: '1 / -1', gridRow: '1 / -1' } }, cat.name === 'Fonts' ? 'Aa' : cat.name[0]),
-        );
-        const subs = subfoldersOf(cat.name).length;
-        return el(
-          'a',
-          { class: 'folder', href: folderHref(cat.name) },
-          collage,
-          el('h3', {}, cat.name),
-          el('p', {}, [plural(totalIn(cat.name, c), 'item'), subs && plural(subs, 'subfolder')].filter(Boolean).join(' · ')),
-        );
-      }),
-    ),
+    pins.length > 0 && el('h2', { class: 'section-label' }, 'Pinned'),
+    pins.length > 0 && el('div', { class: 'folders' }, pins.map(card)),
+    pins.length > 0 && cats.length > 0 && el('h2', { class: 'section-label' }, 'All folders'),
+    cats.length > 0 && el('div', { class: 'folders' }, cats.map(card)),
+    el('p', { class: 'hint center' }, 'Tip: right-click a folder to pin it to the front.'),
   );
 }
 
@@ -435,21 +658,29 @@ let lastRouteKey = '';
 function render() {
   const r = route();
   document.querySelector('[data-nav="folders"]').classList.toggle('on', r.view === 'folders');
-  const routeKey = `${r.view}|${r.name || ''}|${state.query}`;
+  const routeKey = `${r.view}|${r.name || ''}|${state.query}|${state.prefs.sort}|${state.prefs.size}`;
   const keepShown = routeKey === lastRouteKey ? grid?.shown : 0;
-  if (routeKey !== lastRouteKey) window.scrollTo(0, 0);
+  if (routeKey !== lastRouteKey) {
+    // A new page or search starts with nothing picked.
+    if (!routeKey.startsWith(lastRouteKey.split('|').slice(0, 3).join('|') + '|')) state.selected.clear();
+    window.scrollTo(0, 0);
+  }
   lastRouteKey = routeKey;
 
   const frag = [];
   if (r.view === 'folders') {
     grid = null;
     frag.push(foldersView());
-  } else if (!state.items.size && r.view !== 'folder') {
+  } else if (!state.items.size && r.view === 'all') {
     grid = null;
     frag.push(emptyLibrary());
   } else {
-    frag.push(chipsRow(r.view === 'folder' ? r.name : null));
+    frag.push(chipsRow(r.view === 'folder' ? r.name : r.view === 'favorites' ? 'favorites' : null));
     const items = visibleItems(r);
+    if (r.view === 'favorites') {
+      const n = [...state.items.values()].filter(isFavorite).length;
+      frag.push(el('div', { class: 'heading' }, el('h1', {}, 'Favourites'), el('p', {}, n ? `${plural(n, 'item')} from all your folders` : 'Tap the heart on anything to keep it here.')));
+    }
     if (r.view === 'folder') {
       const cat = findCat(r.name);
       if (!cat) {
@@ -460,13 +691,136 @@ function render() {
       const parent = cat.permanent ? cat : cat.parent && findCat(cat.parent);
       if (parent?.permanent) frag.push(subfolderRow(parent, cat.name));
     }
-    if (state.query) frag.push(el('div', { class: 'quiet', style: { padding: '0 0 18px', textAlign: 'left' } }, `${plural(items.length, 'result')} for “${state.query}”`));
+    const color = colorQuery();
+    if (color) {
+      frag.push(
+        el(
+          'div',
+          { class: 'results-line' },
+          el('span', { class: 'swatch small', style: { background: color } }),
+          `${plural(items.length, 'item')} with colours like ${color}`,
+          el('button', { class: 'pill', onclick: () => searchFor('') }, 'Clear'),
+        ),
+      );
+    } else if (state.query) frag.push(el('div', { class: 'results-line' }, `${plural(items.length, 'result')} for “${state.query}”`));
     if (items.length) frag.push(renderGrid(items, keepShown));
-    else if (!state.query) frag.push(el('div', { class: 'quiet' }, 'Nothing in here yet.'));
+    else if (!state.query && r.view !== 'favorites') frag.push(el('div', { class: 'quiet' }, 'Nothing in here yet.'));
     else grid = null;
   }
   main.replaceChildren(...frag);
+  renderSelectionBar();
 }
+
+// ---------- picking several tiles ----------
+
+function togglePick(id) {
+  if (state.selected.has(id)) state.selected.delete(id);
+  else state.selected.add(id);
+  state.lastPicked = id;
+  render();
+}
+
+/** Shift-click: everything between the last tile you picked and this one. */
+function pickRange(id) {
+  const ids = (grid?.items || []).map((i) => i.id);
+  const from = ids.indexOf(state.lastPicked);
+  const to = ids.indexOf(id);
+  if (from < 0 || to < 0) return togglePick(id);
+  for (const x of ids.slice(Math.min(from, to), Math.max(from, to) + 1)) state.selected.add(x);
+  state.lastPicked = id;
+  render();
+}
+
+function clearPicks() {
+  if (!state.selected.size) return;
+  state.selected.clear();
+  render();
+}
+
+const selectionBar = el('div', { class: 'selection-bar', role: 'toolbar', 'aria-label': 'Selected items', hidden: true });
+document.body.append(selectionBar);
+
+function renderSelectionBar() {
+  // Forget picks for things that no longer exist.
+  for (const id of state.selected) if (!state.items.has(id)) state.selected.delete(id);
+  const ids = [...state.selected];
+  selectionBar.hidden = !ids.length;
+  document.body.classList.toggle('picking', ids.length > 0);
+  if (!ids.length) return selectionBar.replaceChildren();
+  const allFav = ids.every((id) => isFavorite(state.items.get(id)));
+  selectionBar.replaceChildren(
+    el('span', { class: 'count' }, `${ids.length} selected`),
+    el('button', { onclick: (e) => moveMenu(e.currentTarget, ids) }, 'Move to…'),
+    el('button', { onclick: () => setFavorite(ids, !allFav) }, icon('heart'), allFav ? 'Unfavourite' : 'Favourite'),
+    el('button', { class: 'danger', onclick: () => deleteItems(ids) }, 'Delete'),
+    el('button', { class: 'close', title: 'Clear selection (Esc)', 'aria-label': 'Clear selection', onclick: clearPicks }, closeIcon()),
+  );
+}
+
+function moveMenu(anchor, ids) {
+  const box = anchor.getBoundingClientRect();
+  const top = state.categories.filter((c) => !c.parent).sort((a, b) => a.name.localeCompare(b.name));
+  showMenu(
+    box.left,
+    box.top,
+    [
+      ...top.flatMap((c) => [
+        { label: c.name, run: () => moveItems(ids, c.name) },
+        ...subfoldersOf(c.name).map((sub) => ({ label: `${c.name} › ${labelOf(sub)}`, run: () => moveItems(ids, sub.name), indent: true })),
+      ]),
+      {
+        label: '+ New folder…',
+        run: async () => {
+          const name = await askText('New folder', { placeholder: 'Folder name', action: `Create & move ${ids.length}` });
+          if (name?.trim()) moveItems(ids, name.trim());
+        },
+      },
+    ],
+    { above: true },
+  );
+}
+
+async function deleteItems(ids) {
+  if (!confirm(`Delete ${plural(ids.length, 'item')} from your library? The files are removed from disk too.`)) return;
+  try {
+    for (const id of ids) await api(`/api/items/${id}`, { method: 'DELETE' });
+    toast(`Deleted ${plural(ids.length, 'item')}`);
+  } catch (err) {
+    toast(err.message);
+  }
+  state.selected.clear();
+  render();
+}
+
+// ---------- a small menu (right-click on folders, colour swatches, Move to…) ----------
+
+let openMenu = null;
+
+function showMenu(x, y, entries, { above = false } = {}) {
+  closeMenu();
+  const menu = el(
+    'div',
+    { class: 'menu', role: 'menu' },
+    entries.filter(Boolean).map((entry) =>
+      el('button', { role: 'menuitem', class: entry.indent ? 'indent' : '', onclick: () => (closeMenu(), entry.run()) }, entry.swatch && el('span', { class: 'swatch small', style: { background: entry.swatch } }), entry.label),
+    ),
+  );
+  document.body.append(menu);
+  const { width, height } = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(x, innerWidth - width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(above ? y - height - 8 : y, innerHeight - height - 8))}px`;
+  menu.querySelector('button')?.focus();
+  openMenu = menu;
+}
+
+function closeMenu() {
+  openMenu?.remove();
+  openMenu = null;
+}
+
+document.addEventListener('mousedown', (e) => openMenu && !openMenu.contains(e.target) && closeMenu(), true);
+window.addEventListener('blur', closeMenu);
+window.addEventListener('scroll', closeMenu, { passive: true });
 
 let renderTimer = null;
 function scheduleRender() {
@@ -672,7 +1026,23 @@ function renderViewer() {
       'div',
       { style: { display: 'contents' } },
     el('div', { class: 'field' }, el('label', {}, 'Folder'), select, why && el('div', { class: `why ${item.error || item.status === 'error' ? 'err' : ''}` }, why)),
-    el('div', {}, title, item.description && el('p', { class: 'desc' }, item.description)),
+    el(
+      'div',
+      { class: 'title-row' },
+      el('div', {}, title, item.description && el('p', { class: 'desc' }, item.description)),
+      el(
+        'button',
+        {
+          class: `round ghost small fav-toggle${isFavorite(item) ? ' on' : ''}`,
+          title: isFavorite(item) ? 'Remove from Favourites' : 'Add to Favourites',
+          'aria-label': isFavorite(item) ? 'Remove from Favourites' : 'Add to Favourites',
+          'aria-pressed': String(isFavorite(item)),
+          disabled: item.status === 'processing',
+          onclick: () => setFavorite([item.id], !isFavorite(item)),
+        },
+        icon('heart'),
+      ),
+    ),
     item.tags?.length > 0 &&
       el(
         'div',
@@ -692,8 +1062,15 @@ function renderViewer() {
             el('button', {
               class: 'swatch',
               title: c,
+              'aria-label': `Colour ${c}`,
               style: { background: c },
-              onclick: () => navigator.clipboard?.writeText(c).then(() => toast(`Copied ${c}`)),
+              onclick: (e) => {
+                const box = e.currentTarget.getBoundingClientRect();
+                showMenu(box.left, box.bottom + 6, [
+                  { label: `Copy ${c}`, swatch: c, run: () => navigator.clipboard?.writeText(c).then(() => toast(`Copied ${c}`)) },
+                  { label: 'Find similar colours', run: () => searchFor(c) },
+                ]);
+              },
             }),
           ),
         ),
@@ -756,6 +1133,25 @@ function searchFor(text) {
   state.query = text;
   if (route().view === 'folders') location.hash = '#/';
   render();
+}
+
+/** Opens something that's already in the library, wherever it is. */
+function reveal(item) {
+  searchInput.value = '';
+  state.query = '';
+  const href = item.category ? folderHref(item.category) : '#/';
+  if (location.hash !== href) location.hash = href;
+  else render();
+  setTimeout(() => openViewer(item.id), 80);
+}
+
+/** "Already in your library": says where, and offers to show it. */
+function duplicateToast(dupes, total) {
+  if (!dupes.length) return;
+  const first = state.items.get(dupes[0].id) || dupes[0];
+  const where = first.category ? `in ${displayPath(first.category)}` : 'in your library';
+  const text = dupes.length === 1 ? (total === 1 ? `Already ${where}` : `1 was already ${where}`) : `${plural(dupes.length, 'item')} were already in your library`;
+  toast(text, { thumb: imageFor(first), action: { label: 'Show', run: () => reveal(first) }, duration: 6000 });
 }
 
 // ---------- toasts ----------
@@ -850,7 +1246,7 @@ async function uploadFiles(fileList, category) {
   const files = [...fileList];
   if (!files.length) return;
   const t = toast(`Adding ${plural(files.length, 'thing')}…`, { duration: 0 });
-  let dupes = 0;
+  const dupes = [];
   try {
     for (let i = 0; i < files.length; i += 12) {
       const chunk = files.slice(i, i + 12);
@@ -859,7 +1255,7 @@ async function uploadFiles(fileList, category) {
       chunk.forEach((f, j) => fd.append('files', f, f.name || `pasted-${Date.now()}-${j}.png`));
       const { results } = await api('/api/upload', { method: 'POST', body: fd });
       results.forEach(({ item, duplicate }, j) => {
-        if (duplicate) return dupes++;
+        if (duplicate) return dupes.push(item);
         if (isImageFile(chunk[j]) && !(state.items.get(item.id) || item).thumbSrc) state.previews.set(item.id, URL.createObjectURL(chunk[j]));
         // Live updates may already have delivered a newer (even sorted) version of this item.
         if (!state.items.has(item.id)) state.items.set(item.id, item);
@@ -867,7 +1263,7 @@ async function uploadFiles(fileList, category) {
       if (route().view === 'folders') location.hash = category ? folderHref(category) : '#/';
       scheduleRender();
     }
-    if (dupes) toast(dupes === files.length ? 'Already in your library' : `${plural(dupes, 'duplicate')} skipped`);
+    duplicateToast(dupes, files.length);
   } catch (e) {
     toast(`Upload failed: ${e.message}`);
   } finally {
@@ -883,7 +1279,7 @@ async function addText(text, category) {
   try {
     const { results } = await api('/api/paste', { method: 'POST', body: { text: value, category } });
     const { item, duplicate } = results[0];
-    if (duplicate) toast('Already in your library');
+    if (duplicate) duplicateToast([item], 1);
     else if (!state.items.has(item.id)) state.items.set(item.id, item);
     if (route().view === 'folders') location.hash = category ? folderHref(category) : '#/';
     scheduleRender();
@@ -1191,6 +1587,10 @@ searchInput.addEventListener('input', () => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if (openMenu) {
+    if (e.key === 'Escape') closeMenu();
+    return;
+  }
   if (openSheetState) {
     if (e.key === 'Escape') closeSheet();
     return;
@@ -1200,6 +1600,13 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowLeft') stepViewer(-1);
     if (e.key === 'ArrowRight') stepViewer(1);
     return;
+  }
+  if (e.key === 'Escape' && state.selected.size && document.activeElement !== searchInput) return clearPicks();
+  // Cmd/Ctrl+A picks everything on the page.
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && !typingInField(e) && grid?.items.length) {
+    e.preventDefault();
+    grid.items.forEach((i) => state.selected.add(i.id));
+    return render();
   }
   if (e.key === 'Escape' && document.activeElement === searchInput) {
     searchInput.value = '';

@@ -97,12 +97,13 @@ app.post(
 app.patch(
   '/api/items/:id',
   wrap(async (req, res) => {
-    const { category, title, description, tags } = req.body || {};
+    const { category, title, description, tags, favorite } = req.body || {};
     if (!store.getItem(req.params.id)) throw store.httpError(404, 'Item not found');
     const patch = {};
     if (typeof title === 'string') patch.title = title.trim();
     if (typeof description === 'string') patch.description = description.trim();
     if (Array.isArray(tags)) patch.tags = tags.map((t) => String(t).toLowerCase().trim()).filter(Boolean);
+    if (typeof favorite === 'boolean') patch.favorite = favorite;
     let item = store.updateItem(req.params.id, patch);
     if (typeof category === 'string' && category.trim()) item = await store.moveItem(req.params.id, category.trim());
     res.json({ item: publicItem(item) });
@@ -140,8 +141,11 @@ app.post(
 app.patch(
   '/api/categories/:name',
   wrap(async (req, res) => {
-    const { name, description } = req.body || {};
-    const category = await store.renameCategory(req.params.name, name, description);
+    const { name, description, pinned } = req.body || {};
+    let category = store.listCategories().find((c) => c.name === req.params.name);
+    if (!category) throw store.httpError(404, 'Folder not found');
+    if (typeof pinned === 'boolean') category = store.pinCategory(category.name, pinned);
+    if (name !== undefined || description !== undefined) category = await store.renameCategory(category.name, name, description);
     res.json({ category: publicCategory(category) });
   }),
 );

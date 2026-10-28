@@ -41,8 +41,15 @@ After that it opens like any other app.
 | Find something | Press **/** and type. Search covers titles, tags, folders and note text |
 | Rename or merge folders | Open a folder and press **Rename**. Renaming it to an existing folder's name merges the two |
 | See the file on disk | Open an item and press **Show in Finder** (Mac) or **Show in folder** (Windows) |
+| Pin a folder to the front | Open it and press **Pin**, or right-click its chip. Pinned folders come first in the folder bar and in their own row on **Folders** |
+| Keep your best references together | Press the heart on a tile or in the viewer. **Favourites** in the folder bar shows them all |
+| Work on several things at once | Cmd-click or Ctrl-click tiles (Shift-click for a range, Cmd/Ctrl+A for everything). Then **Move to…**, **Favourite** or **Delete** from the bar at the bottom, or drag them onto a folder. Esc clears |
+| Change tile size or order | Use the controls at the right of the folder bar: small, medium or large tiles; newest, oldest or name |
+| Find things by colour | Open an item, click a colour and choose **Find similar colours**, or search for a hex code like `#e85d2f` |
 
 With auto-sorting off, things you paste or drop on the main view open the Add dialog so you can pick a folder.
+
+Adding something that's already in your library doesn't save a second copy: Magpie tells you which folder it's in, with a **Show** button.
 
 ## Fonts
 

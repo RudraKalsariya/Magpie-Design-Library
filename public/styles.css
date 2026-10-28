@@ -8,6 +8,7 @@
   --overlay: rgba(255, 255, 255, 0.96);
   --accent: #111111;
   --danger: #d33b2c;
+  --bar-danger: #ff8a7d; /* red on the dark selection bar */
   --radius: 10px;
   --gap: 14px;
   --font: 'Inter', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
@@ -25,6 +26,7 @@
     --tile: #161616;
     --overlay: rgba(12, 12, 12, 0.97);
     --accent: #f2f2f2;
+    --bar-danger: #c62f21;
   }
 }
 :root[data-theme="dark"] {
@@ -36,6 +38,7 @@
   --tile: #161616;
   --overlay: rgba(12, 12, 12, 0.97);
   --accent: #f2f2f2;
+  --bar-danger: #c62f21;
   color-scheme: dark;
 }
 :root[data-theme="light"] { color-scheme: light; }
@@ -529,4 +532,140 @@ select.field-input {
   .viewer-nav { top: 29vh; }
   .viewer-nav.next { right: 14px; }
   .viewer-nav.prev { left: 14px; }
+}
+
+/* ---------- folder bar: favourites, pinned folders, view tools ---------- */
+
+.bar { display: flex; align-items: center; gap: 12px; }
+.bar .chips { flex: 1; min-width: 0; }
+.chip { display: inline-flex; align-items: center; }
+.chip svg.pin, .chip svg.heart { width: 13px; height: 13px; margin-right: 5px; stroke-width: 2; }
+.chip.fav svg.heart { fill: currentColor; }
+.chip-gap { flex: none; width: 1px; align-self: stretch; margin: 6px 4px; background: var(--line); }
+
+.view-tools { flex: none; display: flex; align-items: center; gap: 8px; padding-bottom: 18px; }
+.view-tools .sort {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 28px 7px 12px;
+  background: var(--faint) url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b8b8b' stroke-width='2'><path d='m6 9 6 6 6-6'/></svg>") no-repeat right 8px center / 14px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.sizes { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--faint); }
+.sizes button { display: grid; place-items: center; width: 28px; height: 26px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); }
+.sizes button svg { width: 15px; height: 15px; stroke-width: 1.6; }
+.sizes button.on { background: var(--bg); color: var(--fg); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+
+.pin-toggle { display: inline-flex; align-items: center; gap: 6px; }
+.pin-toggle svg { width: 14px; height: 14px; }
+.pin-toggle.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+
+.section-label { margin: 8px 0 14px; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.folders + .section-label { margin-top: 40px; }
+.folder h3 { display: flex; align-items: center; gap: 6px; }
+.folder h3 svg.pin { width: 14px; height: 14px; flex: none; stroke-width: 2; }
+.hint.center { text-align: center; margin-top: 40px; }
+
+.results-line { display: flex; align-items: center; gap: 10px; padding: 0 0 18px; color: var(--muted); }
+.results-line .pill { margin-left: 4px; }
+.swatch.small { display: inline-block; width: 16px; height: 16px; border-radius: 5px; flex: none; border: 1px solid rgba(127, 127, 127, 0.25); }
+
+/* ---------- tile buttons: pick and favourite ---------- */
+
+.tile-pick, .tile-fav {
+  position: absolute;
+  top: 8px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--overlay);
+  color: var(--fg);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  transition: opacity 0.15s, transform 0.15s;
+}
+.tile-pick { left: 8px; }
+.tile-fav { right: 8px; }
+.tile-pick svg, .tile-fav svg { width: 15px; height: 15px; stroke-width: 2.2; }
+.tile-pick svg { opacity: 0.35; }
+.tile:hover .tile-pick, .tile:hover .tile-fav, .tile:focus-within .tile-pick, .tile:focus-within .tile-fav { opacity: 1; }
+.tile-pick:hover, .tile-fav:hover { transform: scale(1.08); }
+.tile-fav.on { opacity: 1; }
+.tile-fav.on svg { fill: currentColor; }
+.picking .tile .tile-pick { opacity: 1; }
+.tile.selected { outline: 3px solid var(--fg); outline-offset: -3px; }
+.tile.selected .media { transform: scale(0.94); border-radius: 8px; overflow: hidden; }
+.tile .media { transition: transform 0.15s; }
+.tile.selected .tile-pick { background: var(--fg); color: var(--bg); }
+.tile.selected .tile-pick svg { opacity: 1; }
+.picking .tile { cursor: pointer; }
+
+/* ---------- selection bar ---------- */
+
+.selection-bar {
+  position: fixed;
+  z-index: 55;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 6px 6px 16px;
+  border-radius: 999px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 13px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+  animation: rise 0.2s ease both;
+  white-space: nowrap;
+}
+.selection-bar .count { font-weight: 600; margin-right: 8px; }
+.selection-bar button { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; padding: 7px 12px; background: transparent; color: var(--bg); font-size: 13px; }
+.selection-bar button:hover { background: color-mix(in srgb, var(--bg) 16%, transparent); }
+.selection-bar button svg { width: 14px; height: 14px; }
+.selection-bar .danger { color: var(--bar-danger); }
+.selection-bar .close { padding: 7px; }
+.picking .toasts { bottom: 78px; }
+
+/* ---------- menus ---------- */
+
+.menu {
+  position: fixed;
+  z-index: 80;
+  min-width: 190px;
+  max-width: 300px;
+  max-height: min(420px, calc(100vh - 16px));
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.16);
+  animation: fade 0.1s ease both;
+}
+.menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px; background: transparent; text-align: left; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu button:hover, .menu button:focus-visible { background: var(--faint); outline: 0; }
+.menu button.indent { padding-left: 22px; color: var(--muted); }
+.menu button.indent:hover { color: var(--fg); }
+
+/* ---------- viewer: favourite ---------- */
+
+.title-row { display: flex; align-items: flex-start; gap: 10px; }
+.title-row > div { flex: 1; min-width: 0; }
+.fav-toggle { flex: none; margin-top: 1px; }
+.fav-toggle.on { background: var(--fg); color: var(--bg); }
+.fav-toggle.on svg { fill: currentColor; }
+
+@media (max-width: 860px) {
+  .view-tools .sort { max-width: 120px; }
+  .selection-bar { left: 14px; right: 14px; transform: none; overflow-x: auto; }
 }
