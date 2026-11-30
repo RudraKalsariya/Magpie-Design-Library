@@ -1,13 +1,18 @@
 // Magpie on the web. Before the library UI starts, this decides which screen
 // to show: the browser can't do it (Safari, Firefox, Brave by default), you
 // haven't picked a folder yet, or Chrome needs a click to reconnect to it.
+// These screens share the website's look (magpie-library.vercel.app), so going
+// from the landing page to the app feels like one place.
 
 import '../../public/styles.css';
 import './gate.css';
 import * as db from './backend/db.js';
 import { loadSettings } from './backend/settings.js';
+import { LOGO_VIEWBOX, LOGO_PATHS } from './logo.js';
 
-const RELEASES = 'https://github.com/RudraKalsariya/Magpie-Design-Library/releases/latest';
+// The landing page. Its "Open web app" buttons lead here; the logo and links here lead back.
+const SITE = 'https://magpie-library.vercel.app';
+const DOWNLOAD = `${SITE}/#download`;
 const CHOOSING = 'magpie:choose-library'; // set by Settings › Switch library
 const IGNORABLE = ['.DS_Store', 'Thumbs.db', 'desktop.ini'];
 
@@ -29,28 +34,102 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-function mark() {
-  // The Magpie mark: six rounded tiles, as in brand/magpie-mark.svg.
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '262 262 500 500');
-  svg.setAttribute('class', 'gate-mark');
-  svg.setAttribute('aria-hidden', 'true');
-  for (const [x, y, h, faded] of [[262, 262, 290], [262, 584, 178, 1], [437, 262, 178, 1], [437, 472, 290], [612, 262, 230], [612, 524, 238, 1]]) {
-    const r = document.createElementNS(ns, 'rect');
-    Object.entries({ x, y, width: 150, height: h, rx: 34 }).forEach(([k, v]) => r.setAttribute(k, v));
-    if (faded) r.setAttribute('class', 'faded');
-    svg.append(r);
+const SVG = 'http://www.w3.org/2000/svg';
+function svg(viewBox, cls, paths, attrs = {}) {
+  const node = document.createElementNS(SVG, 'svg');
+  node.setAttribute('viewBox', viewBox);
+  node.setAttribute('class', cls);
+  node.setAttribute('aria-hidden', 'true');
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  for (const d of paths) {
+    const p = document.createElementNS(SVG, 'path');
+    p.setAttribute('d', d);
+    node.append(p);
   }
-  return svg;
+  return node;
 }
 
-function screen(...children) {
-  gate.replaceChildren(el('div', { class: 'gate-card' }, mark(), ...children));
+const external = (href, ...children) => el('a', { href, rel: 'noopener' }, ...children);
+
+// ---------- page chrome (same header and footer as the website) ----------
+
+function header() {
+  return el(
+    'header',
+    { class: 'g-header' },
+    el(
+      'div',
+      { class: 'g-wrap' },
+      el('a', { class: 'g-brand', href: SITE, 'aria-label': 'Magpie website' }, svg(LOGO_VIEWBOX, 'g-logo', LOGO_PATHS, { fill: 'currentColor' })),
+      el('span', { class: 'g-badge' }, 'Web'),
+      el('nav', { class: 'g-nav', 'aria-label': 'Main' }, external(`${SITE}/#features`, 'Features'), external(DOWNLOAD, 'Desktop app')),
+    ),
+  );
 }
 
-const footnote = () =>
-  el('p', { class: 'gate-foot' }, 'Nothing is uploaded. Your files stay in the folder you pick, and the page only talks to Anthropic when auto-sorting is on. ', el('a', { href: RELEASES, target: '_blank', rel: 'noopener' }, 'Get the desktop app'), '.');
+function footer() {
+  return el(
+    'footer',
+    { class: 'g-footer' },
+    el(
+      'div',
+      { class: 'g-wrap' },
+      el('span', {}, `© ${new Date().getFullYear()} Magpie · Made by Rudra Kalsariya`),
+      el('nav', { 'aria-label': 'Footer' }, external(SITE, 'Website'), external(DOWNLOAD, 'Download'), external(`${SITE}/privacy`, 'Privacy'), external(`${SITE}/support`, 'Support')),
+    ),
+  );
+}
+
+/** One screen: the website's header, a centred hero, optional extras, the footer. */
+function screen({ eyebrow, title, lede, actions = [], fine, extra }) {
+  gate.replaceChildren(
+    header(),
+    el(
+      'main',
+      { class: 'g-main', id: 'main' },
+      el(
+        'section',
+        { class: 'g-hero' },
+        el(
+          'div',
+          { class: 'g-wrap' },
+          eyebrow && el('span', { class: 'g-eyebrow' }, eyebrow),
+          el('h1', {}, (Array.isArray(title) ? title : [title]).map((line) => el('span', {}, line))),
+          lede && el('div', { class: 'g-lede' }, lede),
+          actions.length > 0 && el('div', { class: 'g-cta' }, actions),
+          fine && el('p', { class: 'g-fine' }, fine),
+        ),
+      ),
+      extra,
+    ),
+    footer(),
+  );
+  window.scrollTo(0, 0);
+}
+
+const button = (label, onclick, solid = false) => el('button', { class: `g-btn ${solid ? 'g-btn-solid' : 'g-btn-line'}`, type: 'button', onclick }, label);
+const linkButton = (label, href, solid = false) => el('a', { class: `g-btn ${solid ? 'g-btn-solid' : 'g-btn-line'}`, href, rel: 'noopener' }, label);
+const textButton = (label, onclick) => el('button', { class: 'g-text', type: 'button', onclick }, label);
+
+function steps() {
+  const step = (num, title, text) => el('div', { class: 'g-step' }, el('span', { class: 'g-num' }, num), el('h3', {}, title), el('p', {}, text));
+  return el(
+    'section',
+    { class: 'g-section' },
+    el(
+      'div',
+      { class: 'g-wrap' },
+      el(
+        'div',
+        { class: 'g-steps' },
+        step('01', 'Pick a folder', 'Open the Magpie folder you already have, or start a new one. A folder just for Magpie, such as Documents/Magpie, works best.'),
+        step('02', 'Add anything', 'Drop, paste or add images, fonts, PDFs, links and notes. Pick a folder, or turn on auto-sorting in Settings.'),
+        step('03', 'Same library everywhere', 'Everything is saved as ordinary files in that folder, so the desktop app can open the same library any time.'),
+      ),
+      el('p', { class: 'g-note' }, 'Nothing is uploaded. Your files stay in the folder you pick, and the page only talks to Anthropic when auto-sorting is on.'),
+    ),
+  );
+}
 
 // ---------- theme (before anything paints) ----------
 
@@ -67,89 +146,78 @@ async function showUnsupported() {
   const brave = Boolean(navigator.brave && (await navigator.brave.isBrave().catch(() => false)));
   if (brave) {
     const flag = 'brave://flags/#file-system-access-api';
-    const copy = el('button', { class: 'pill', onclick: () => navigator.clipboard.writeText(flag).then(() => (copy.textContent = 'Copied')) }, 'Copy');
-    return screen(
-      el('h1', {}, 'Turn on folder access in Brave'),
-      el('p', { class: 'muted' }, 'Magpie saves your library straight into a folder on your computer. Brave switches that off by default, but you can turn it on:'),
-      el(
-        'ol',
-        { class: 'gate-steps' },
-        el('li', {}, 'Paste this into the address bar: ', el('span', { class: 'gate-code' }, el('code', {}, flag), copy)),
-        el('li', {}, 'Set ', el('b', {}, 'File System Access API'), ' to ', el('b', {}, 'Enabled'), '.'),
-        el('li', {}, 'Restart Brave and come back to this page.'),
-      ),
-      el('p', { class: 'muted' }, 'Or open Magpie in Chrome or Edge, where it works straight away.'),
-      el('div', { class: 'gate-actions' }, el('a', { class: 'pill', href: RELEASES, target: '_blank', rel: 'noopener' }, 'Get the desktop app')),
-    );
+    const copy = el('button', { class: 'g-copy', type: 'button', onclick: () => navigator.clipboard.writeText(flag).then(() => (copy.textContent = 'Copied')) }, 'Copy');
+    return screen({
+      eyebrow: 'You’re using Brave',
+      title: ['Turn on folder', 'access in Brave.'],
+      lede: [
+        el('p', {}, 'Magpie saves your library straight into a folder on your computer. Brave switches that off by default, but it takes a minute to turn on:'),
+        el(
+          'ol',
+          { class: 'g-list' },
+          el('li', {}, 'Paste this into the address bar: ', el('span', { class: 'g-code' }, el('code', {}, flag), copy)),
+          el('li', {}, 'Set ', el('b', {}, 'File System Access API'), ' to ', el('b', {}, 'Enabled'), '.'),
+          el('li', {}, 'Restart Brave and come back to this page.'),
+        ),
+      ],
+      actions: [linkButton('Download the desktop app', DOWNLOAD, true), linkButton('Back to the website', SITE)],
+      fine: 'Or open this page in Chrome or Edge, where it works straight away.',
+    });
   }
-  screen(
-    el('h1', {}, 'Open Magpie in Chrome or Edge'),
-    el(
-      'p',
-      { class: 'muted' },
-      'Magpie on the web saves your library straight into a folder on your computer. Safari and Firefox don’t let websites do that, so it only works in Chrome, Edge, Arc, Opera and other Chromium browsers on a computer.',
-    ),
-    el('div', { class: 'gate-actions' }, el('a', { class: 'pill solid', href: RELEASES, target: '_blank', rel: 'noopener' }, 'Get the desktop app')),
-    el('p', { class: 'gate-foot' }, 'The desktop app works the same way and runs on Mac, Windows and Linux.'),
-  );
+  screen({
+    eyebrow: 'Magpie on the web',
+    title: ['Open Magpie in', 'Chrome or Edge.'],
+    lede: el('p', {}, 'Magpie on the web saves your library straight into a folder on your computer. Safari and Firefox don’t let websites do that, so it works in Chrome, Edge, Arc, Opera and other Chromium browsers on a computer.'),
+    actions: [linkButton('Download the desktop app', DOWNLOAD, true), linkButton('Back to the website', SITE)],
+    fine: 'The desktop app works the same way, on Windows, Mac and Linux.',
+  });
 }
 
-function showWelcome({ current = null, message = null } = {}) {
-  screen(
-    el('h1', {}, 'Your design library, in a folder you own'),
-    el('p', { class: 'muted' }, 'Pick a folder on your computer. Everything you add to Magpie is saved there as ordinary files, sorted into folders. The desktop app can open the same folder.'),
-    message,
-    el(
-      'div',
-      { class: 'gate-actions' },
-      el('button', { class: 'pill solid', onclick: () => run(openExisting) }, 'Open my Magpie folder'),
-      el('button', { class: 'pill', onclick: () => run(createNew) }, 'Create a new library'),
-    ),
-    current && el('p', { class: 'gate-back' }, el('button', { class: 'linkish', onclick: () => run(() => launch(current)) }, `Back to ${current.name}`)),
-    el('p', { class: 'hint' }, 'Tip: use a folder just for Magpie, such as Documents/Magpie.'),
-    footnote(),
-  );
+function showWelcome({ current = null } = {}) {
+  screen({
+    eyebrow: 'Magpie on the web',
+    title: ['Your library,', 'in your browser.'],
+    lede: el('p', {}, 'Pick a folder on your computer and Magpie keeps everything you add there, sorted into real folders. No account, no upload.'),
+    actions: [button('Open my Magpie folder', () => run(openExisting), true), button('Create a new library', () => run(createNew))],
+    fine: current ? textButton(`Back to ${current.name}`, () => run(() => launch(current))) : 'Free. Works in Chrome, Edge and other Chromium browsers.',
+    extra: steps(),
+  });
 }
 
 function showReconnect(handle) {
-  screen(
-    el('h1', {}, 'Welcome back'),
-    el('p', { class: 'muted' }, `Your browser needs your OK to open ${handle.name} again.`),
-    el(
-      'div',
-      { class: 'gate-actions' },
-      el('button', { class: 'pill solid', onclick: () => run(() => launch(handle)) }, `Open ${handle.name}`),
-      el('button', { class: 'pill', onclick: () => showWelcome({ current: handle }) }, 'Use a different folder'),
-    ),
-    el('p', { class: 'hint' }, 'To skip this next time, choose “Allow on every visit” when your browser asks.'),
-    footnote(),
-  );
+  screen({
+    eyebrow: 'Welcome back',
+    title: ['Pick up where', 'you left off.'],
+    lede: el('p', {}, `Your browser needs your OK to open ${handle.name} again.`),
+    actions: [button(`Open ${handle.name}`, () => run(() => launch(handle)), true), button('Use a different folder', () => showWelcome({ current: handle }))],
+    fine: 'Tip: choose “Allow on every visit” when your browser asks, and you’ll go straight to your library next time.',
+  });
 }
 
 function showNotLibrary(handle) {
-  screen(
-    el('h1', {}, `${handle.name} isn’t a Magpie library yet`),
-    el('p', { class: 'muted' }, 'There’s no .library.json in it. You can start a new library inside it, in a folder called Magpie, or pick another folder.'),
-    el(
-      'div',
-      { class: 'gate-actions' },
-      el('button', { class: 'pill solid', onclick: () => run(async () => launch(await handle.getDirectoryHandle('Magpie', { create: true }))) }, 'Start a library inside it'),
-      el('button', { class: 'pill', onclick: () => run(openExisting) }, 'Pick another folder'),
-    ),
-    el('p', { class: 'gate-back' }, el('button', { class: 'linkish', onclick: () => showWelcome() }, 'Back')),
-  );
+  screen({
+    eyebrow: handle.name,
+    title: ['This folder isn’t', 'a library yet.'],
+    lede: el('p', {}, 'There’s no Magpie library in it. You can start a new one inside it, in a folder called Magpie, or pick another folder.'),
+    actions: [
+      button('Start a library inside it', () => run(async () => launch(await handle.getDirectoryHandle('Magpie', { create: true }))), true),
+      button('Pick another folder', () => run(openExisting)),
+    ],
+    fine: textButton('Back', () => showWelcome()),
+  });
 }
 
 function showOpening(name) {
-  screen(el('p', { class: 'muted gate-opening' }, `Opening ${name}…`));
+  screen({ eyebrow: 'Opening', title: [name], lede: el('p', {}, 'Reading your library…') });
 }
 
 function showError(err, handle) {
-  screen(
-    el('h1', {}, 'Magpie couldn’t open that folder'),
-    el('p', { class: 'form-error' }, err.message || String(err)),
-    el('div', { class: 'gate-actions' }, handle && el('button', { class: 'pill solid', onclick: () => run(() => launch(handle)) }, 'Try again'), el('button', { class: 'pill', onclick: () => showWelcome() }, 'Pick a folder')),
-  );
+  screen({
+    eyebrow: 'Something went wrong',
+    title: ['Magpie couldn’t', 'open that folder.'],
+    lede: el('p', { class: 'g-error' }, err?.message || String(err)),
+    actions: [handle && button('Try again', () => run(() => launch(handle)), true), button('Pick a folder', () => showWelcome(), !handle)].filter(Boolean),
+  });
 }
 
 /** Runs a button's action; a cancelled picker does nothing, anything else is shown. */

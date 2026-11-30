@@ -48,7 +48,11 @@ The folder handle and settings (API key, model, auto-sort, theme) live in Indexe
 
 ## Deploy (Vercel)
 
-Make a Vercel project from this repo with **Root Directory** set to `web`. Leave "Include files outside the root directory" on, because the build imports `../public` and `../shared`. `vercel.json` sets the build command, output folder and headers.
+Make a Vercel project from this repo with **Root Directory** set to `web`, named **magpie-library-app** so it's served at `https://magpie-library-app.vercel.app`. That's the address the website's "Web app" links and its `/app` redirect point to (`appUrl` in the website's `assets/js/site.js`). If you use another name or your own domain, change it there too.
+
+The welcome screens link back to the website at `https://magpie-library.vercel.app` (`SITE` in `src/main.js`) and share its look: Instrument Sans (in `public/fonts`, under the SIL Open Font License), black and white, and the same header and footer.
+
+ Leave "Include files outside the root directory" on, because the build imports `../public` and `../shared`. `vercel.json` sets the build command, output folder and headers.
 
 ## Not in the prototype yet
 
