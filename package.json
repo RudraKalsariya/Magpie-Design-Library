@@ -14,12 +14,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/RudraKalsariya/-Storing-Design-Liberary.git"
+    "url": "git+https://github.com/RudraKalsariya/Magpie-Design-Library.git"
   },
   "bugs": {
-    "url": "https://github.com/RudraKalsariya/-Storing-Design-Liberary/issues"
+    "url": "https://github.com/RudraKalsariya/Magpie-Design-Library/issues"
   },
-  "homepage": "https://github.com/RudraKalsariya/-Storing-Design-Liberary#readme",
+  "homepage": "https://github.com/RudraKalsariya/Magpie-Design-Library#readme",
   "dependencies": {
     "@anthropic-ai/sdk": "^0.132.1",
     "express": "^4.22.3",

@@ -1,0 +1,18 @@
+{
+  "name": "magpie-web",
+  "private": true,
+  "type": "module",
+  "description": "Magpie in the browser: your library stays in a folder on your own computer.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "0.132.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "vite": "7.3.8"
+  }
+}

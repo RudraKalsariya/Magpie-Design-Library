@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Magpie</title>
+    <meta name="description" content="Magpie on the web. Your design library lives in a folder on your own computer." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script type="module" src="/src/main.js"></script>
+  </head>
+  <body>
+    <!-- Welcome / reconnect / unsupported-browser screens. Replaced once a library is open. -->
+    <div id="gate" class="gate" aria-live="polite"></div>
+
+    <!-- The library UI. Same markup as ../public/index.html, which ../public/app.js expects. Keep them in sync. -->
+    <div id="app" hidden>
+      <header class="top">
+        <a class="brand" href="#/">magpie</a>
+        <label class="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
+          <input id="search" type="search" placeholder="Search everything" autocomplete="off" spellcheck="false" />
+          <kbd>/</kbd>
+        </label>
+        <nav class="actions">
+          <a class="link" href="#/folders" data-nav="folders">Folders</a>
+          <button id="settings" class="round ghost" title="Settings" aria-label="Settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+          </button>
+          <button id="add" class="round" title="Add (or just paste / drop anywhere)" aria-label="Add">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          </button>
+        </nav>
+      </header>
+
+      <main id="main"></main>
+
+      <div id="drop" class="drop" hidden><div>Drop to add to your library</div></div>
+      <div id="toasts" class="toasts" aria-live="polite"></div>
+
+      <div id="viewer" class="viewer" hidden>
+        <button class="viewer-close round ghost" data-act="close" aria-label="Close">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+        <button class="viewer-nav prev round ghost" data-act="prev" aria-label="Previous">
+          <svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" /></svg>
+        </button>
+        <button class="viewer-nav next round ghost" data-act="next" aria-label="Next">
+          <svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" /></svg>
+        </button>
+        <div class="viewer-stage" data-act="close"></div>
+        <aside class="viewer-panel"></aside>
+      </div>
+    </div>
+  </body>
+</html>

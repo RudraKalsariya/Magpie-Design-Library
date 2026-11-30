@@ -51,6 +51,8 @@ function el(tag, props = {}, ...children) {
 }
 
 async function api(path, { method = 'GET', body } = {}) {
+  // The web app has no server: its in-browser library answers the same calls (web/src/backend/api.js).
+  if (window.magpie) return window.magpie.api(path, { method, body });
   const opts = { method };
   if (body instanceof FormData) opts.body = body;
   else if (body !== undefined) {
@@ -1483,7 +1485,7 @@ async function openSettings() {
         { class: 'field' },
         el('label', {}, 'API key'),
         keyInput,
-        el('div', { class: 'hint' }, 'Get one at ', el('a', { href: 'https://platform.claude.com/settings/keys', target: '_blank', rel: 'noopener' }, 'platform.claude.com'), '. It stays on this computer.'),
+        el('div', { class: 'hint' }, 'Get one at ', el('a', { href: 'https://platform.claude.com/settings/keys', target: '_blank', rel: 'noopener' }, 'platform.claude.com'), window.magpie ? '. It stays in this browser and is only sent to Anthropic.' : '. It stays on this computer.'),
       ),
       s.hasKey && el('button', { class: 'pill danger', onclick: () => ((keyInput.value = ''), save({ apiKey: '' })) }, 'Remove saved key'),
       el('div', { class: 'field' }, el('label', {}, 'Model'), model),
@@ -1493,7 +1495,9 @@ async function openSettings() {
       { class: 'settings-section' },
       el('h3', {}, 'Library folder'),
       el('p', { class: 'path' }, s.libraryDir),
-      desktop
+      window.magpie
+        ? el('div', { class: 'row' }, el('button', { class: 'pill', onclick: () => window.magpie.switchLibrary() }, 'Switch library…'))
+        : desktop
         ? el(
             'div',
             { class: 'row' },
@@ -1628,7 +1632,7 @@ window.addEventListener('hashchange', () => {
 // ---------- live updates ----------
 
 function connectEvents() {
-  const es = new EventSource('/api/events');
+  const es = window.magpie ? window.magpie.events() : new EventSource('/api/events');
   es.addEventListener('item', (e) => {
     const item = JSON.parse(e.data);
     state.items.set(item.id, item);

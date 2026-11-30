@@ -1,0 +1,58 @@
+# Magpie on the web
+
+Magpie in the browser. You pick a folder on your computer and everything you add is saved there, in exactly the same format as the desktop app, so either app can open the same library. Nothing is stored on a server.
+
+Works in Chromium browsers (Chrome, Edge, Arc, Opera) on a computer. Safari and Firefox don't support the File System Access API and get a screen pointing to Chrome/Edge or the desktop app. Brave gets steps for turning the API on in `brave://flags`.
+
+## Run it
+
+```sh
+cd web
+npm install
+npm run dev       # http://localhost:5199, no CSP, hot reload
+npm run build
+npm run preview   # http://localhost:5198, the built site with the production security headers
+```
+
+Open the page in Chrome and pick a folder. A dedicated folder such as `Documents/Magpie` works best. Chrome refuses system folders and the root of your home folder.
+
+## How it fits together
+
+```
+public/app.js, public/styles.css   The desktop UI, used unchanged. When window.magpie is set
+                                   it sends its API calls and live events there instead of
+                                   to the Express server.
+web/src/main.js                    Welcome, reconnect and unsupported-browser screens. Opens
+                                   the library, sets window.magpie, then loads app.js.
+web/src/backend/api.js             Answers app.js's /api/* calls locally, with the same paths,
+                                   shapes and events as src/server.js. Library files are
+                                   shown through blob: URLs.
+web/src/backend/store.js           Port of src/store.js over the File System Access API.
+web/src/backend/ingest.js          Port of src/ingest.js: intake, sort queue, thumbnail backfill.
+web/src/backend/classify.js        Port of src/classify.js: Claude from the browser, your own key.
+web/src/backend/media.js           Thumbnails and colours with createImageBitmap + OffscreenCanvas
+                                   (Sharp's job on desktop): 720px WebP q82 in .thumbs/<id>.webp.
+web/src/backend/fsx.js             Path-based file helpers (read, atomic write, move, rename).
+shared/                            Pure modules for both apps: file-type rules, naming,
+                                   the Claude prompt and schema, the font-name parser.
+```
+
+The folder handle and settings (API key, model, auto-sort, theme) live in IndexedDB in this browser, never in the library folder.
+
+## Security
+
+- `csp.js` holds the security headers. `vite preview` sends them, and `vercel.json` must contain the same values (the build fails if they differ). `connect-src` allows only `'self'` and `https://api.anthropic.com`.
+- No third-party scripts, fonts or CDNs. Dependencies are pinned to exact versions.
+- All user text is inserted as text, never HTML (app.js's `el()` helper). SVGs are only drawn through `<img>`/`createImageBitmap`, so scripts inside them can't run.
+- Whoever controls this site's code inherits users' folder access, so keep 2FA on GitHub and on the hosting account.
+
+## Deploy (Vercel)
+
+Make a Vercel project from this repo with **Root Directory** set to `web`. Leave "Include files outside the root directory" on, because the build imports `../public` and `../shared`. `vercel.json` sets the build command, output folder and headers.
+
+## Not in the prototype yet
+
+- **Links:** saved as bookmarks with their address only. A web page can't fetch other sites, so there's no page title or preview image yet. A small link proxy (with SSRF protection, rate limits and size caps) would add them.
+- **PDF thumbnails** (pdf.js). PDFs open in Chrome's viewer but show a "PDF" tile in the grid, the same as on desktop.
+- **Two apps at once:** if the desktop app changes `.library.json` while the web tab is in the background, the tab reloads it when you come back. Changes made in both at the same moment aren't merged: the later save wins.
+- **Installable PWA**, and a "recent libraries" list for Switch library.

@@ -8,7 +8,7 @@ The interface is deliberately minimal, inspired by [cosmos.so](https://www.cosmo
 
 ## Install the desktop app
 
-1. Open the **[Releases](https://github.com/RudraKalsariya/-Storing-Design-Liberary/releases/latest)** page of this repository.
+1. Open the **[Releases](https://github.com/RudraKalsariya/Magpie-Design-Library/releases/latest)** page of this repository.
 2. Under **Assets**, download the installer for your computer:
    - **…-mac-arm64.dmg**: Macs with an M1, M2, M3 or M4 chip
    - **…-mac-x64.dmg**: older Intel Macs
