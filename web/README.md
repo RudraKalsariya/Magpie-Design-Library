@@ -4,6 +4,20 @@ Magpie in the browser. You pick a folder on your computer and everything you add
 
 Works in Chromium browsers (Chrome, Edge, Arc, Opera) on a computer. Safari and Firefox don't support the File System Access API and get a screen pointing to Chrome/Edge or the desktop app. Brave gets steps for turning the API on in `brave://flags`.
 
+## The flow
+
+```
+magpie-library.vercel.app (landing page, its own repo)
+   ├─ Get started ─▶ /start            1 Welcome · 2 Browser check · 3 Choose your folder · 4 You're all set ─▶ /
+   └─ Log in ──────▶ /                 opens the library straight away
+                       ├─ no folder chosen in this browser yet ─▶ /start?mode=open (pick your Magpie folder) ─▶ /
+                       ├─ browser can't do it ─────────────────▶ /start (browser check explains what to do)
+                       └─ Chrome wants access allowed again ───▶ one "Welcome back" click, then the library
+Settings › Switch library ─▶ /start?mode=switch
+```
+
+The folder has to be picked on this site's own address: browsers tie folder access to the site that asked for it, so the landing page can't pick it for the app.
+
 ## Run it
 
 ```sh
@@ -22,8 +36,14 @@ Open the page in Chrome and pick a folder. A dedicated folder such as `Documents
 public/app.js, public/styles.css   The desktop UI, used unchanged. When window.magpie is set
                                    it sends its API calls and live events there instead of
                                    to the Express server.
-web/src/main.js                    Welcome, reconnect and unsupported-browser screens. Opens
-                                   the library, sets window.magpie, then loads app.js.
+web/src/main.js                    Picks the route: /start (onboarding) or / (the app).
+web/src/onboarding.js              /start: welcome, browser check (Chrome/Edge, Brave flag,
+                                   Safari/Firefox, phones), choosing the folder, done; and the
+                                   short "Log in" / "Switch library" path.
+web/src/boot.js                    /: opens the remembered folder, sets window.magpie, then
+                                   loads app.js. "Welcome back" when Chrome asks again.
+web/src/ui.js, browser.js,         Shared screen pieces (website look), browser detection,
+web/src/folder.js                  picking and remembering the folder.
 web/src/backend/api.js             Answers app.js's /api/* calls locally, with the same paths,
                                    shapes and events as src/server.js. Library files are
                                    shown through blob: URLs.

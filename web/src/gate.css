@@ -1,7 +1,7 @@
-/* The screens before the library opens: welcome, reconnect, unsupported
-   browser. They use the website's look (black and white only, Instrument Sans,
-   1px lines, pill buttons) so the landing page and the app feel like one place.
-   Everything is scoped to .gate, so the library UI keeps the desktop styles. */
+/* The screens around the library: onboarding (/start), "Welcome back" and
+   errors. They use the website's look (black and white only, Instrument Sans,
+   1px lines, pill buttons) so the landing page, setup and the app feel like one
+   place. Everything is scoped to .gate, so the library UI keeps its own styles. */
 
 @font-face { font-family: 'Instrument Sans'; src: url('/fonts/InstrumentSans-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
 @font-face { font-family: 'Instrument Sans'; src: url('/fonts/InstrumentSans-Medium.woff2') format('woff2'); font-weight: 500; font-display: swap; }
@@ -11,6 +11,7 @@
 .gate {
   --g-bg: #ffffff;
   --g-fg: #000000;
+  --g-soft: color-mix(in srgb, var(--g-fg) 18%, transparent);
   --g-font: 'Instrument Sans', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
   --g-wrap: 1180px;
   --g-gutter: clamp(16px, 4vw, 40px);
@@ -33,55 +34,68 @@
 :where(.gate) a { color: inherit; text-decoration: none; }
 :where(.gate) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 .gate :focus-visible { outline: 2px solid var(--g-fg); outline-offset: 3px; border-radius: 4px; }
+.gate h1:focus { outline: none; }
 .gate ::selection { background: var(--g-fg); color: var(--g-bg); }
+.gate b { font-weight: 600; }
 
 .g-wrap { width: 100%; max-width: var(--g-wrap); margin: 0 auto; padding: 0 var(--g-gutter); }
 
 /* ---------- header ---------- */
 
-.g-header { position: sticky; top: 0; z-index: 5; background: var(--g-bg); }
+.g-header { position: sticky; top: 0; z-index: 5; background: var(--g-bg); border-bottom: 1px solid var(--g-fg); }
 .g-header .g-wrap { display: flex; align-items: center; gap: 12px; height: 68px; }
 .g-brand { display: flex; align-items: center; }
 .g-logo { display: block; height: 24px; width: auto; fill: currentColor; stroke: none; }
-.g-badge { font-size: 12px; border: 1px solid var(--g-fg); border-radius: 999px; padding: 1px 9px; }
 .g-nav { display: flex; align-items: center; gap: 28px; margin-left: auto; font-size: 15px; }
 .g-nav a { position: relative; }
 .g-nav a::after { content: ''; position: absolute; left: 0; right: 100%; bottom: -3px; height: 1px; background: currentColor; transition: right 0.3s var(--g-ease); }
 .g-nav a:hover::after { right: 0; }
+.g-counter { font-size: 14px; border: 1px solid var(--g-fg); border-radius: 999px; padding: 4px 12px; }
 
-/* ---------- hero ---------- */
+/* Onboarding progress: one segment per step. */
+.g-progress { display: grid; grid-auto-flow: column; gap: 4px; max-width: 720px; margin: 0 auto; padding: 14px var(--g-gutter) 0; }
+.g-progress span { height: 3px; border-radius: 3px; background: var(--g-soft); transition: background-color 0.4s var(--g-ease); }
+.g-progress span.on { background: var(--g-fg); }
+
+/* ---------- column ---------- */
 
 .g-main { flex: 1; }
-.g-hero { padding: clamp(48px, 9vw, 112px) 0 clamp(48px, 7vw, 88px); text-align: center; }
+.g-column { max-width: 720px; padding-top: clamp(40px, 7vw, 88px); padding-bottom: clamp(56px, 8vw, 104px); }
+.gate .g-column > * + * { margin-top: 24px; }
+.gate .g-column > .g-cta { margin-top: 36px; }
+.gate .g-column > :is(.g-plan, .g-status, .g-why, .g-steps-list, .g-tips) { margin-top: 32px; }
+.gate .g-column > .g-fine { margin-top: 18px; }
+
 .g-eyebrow { display: inline-flex; align-items: center; font-size: 14px; border: 1px solid var(--g-fg); border-radius: 999px; padding: 6px 14px; max-width: 100%; overflow-wrap: anywhere; }
-.g-hero h1 {
-  margin: 28px auto 0;
+.g-column h1 {
+  margin: 24px 0 0;
   font-family: var(--g-font);
   font-weight: 600;
-  font-size: clamp(36px, 8.4vw, 104px);
+  font-size: clamp(38px, 6.6vw, 76px);
   line-height: 0.98;
   letter-spacing: -0.045em;
 }
-.g-hero h1 span { display: block; }
-.g-lede { margin: 28px auto 0; max-width: 34em; font-size: clamp(17px, 1.6vw, 20px); }
+.g-column h1 span { display: block; }
+.g-lede { font-size: clamp(17px, 1.6vw, 20px); max-width: 36em; }
 .g-lede p { margin: 0; }
-.g-lede p + * { margin-top: 18px; }
-.g-cta { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 36px; }
-.g-fine { margin: 18px auto 0; font-size: 14px; max-width: 40em; }
+.g-fine { font-size: 14px; }
+.g-note { margin-bottom: 0; font-size: 15px; max-width: 40em; }
 .g-error { overflow-wrap: anywhere; }
+
+.g-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 36px; }
 
 .g-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
-  height: 50px;
+  min-height: 50px;
   padding: 0 24px;
   border-radius: 999px;
   border: 1px solid var(--g-fg);
   font-size: 16px;
   font-weight: 700;
-  white-space: nowrap;
+  text-align: center;
   transition: background-color 0.2s var(--g-ease), color 0.2s var(--g-ease), transform 0.2s var(--g-ease);
 }
 .g-btn-solid { background: var(--g-fg); color: var(--g-bg); }
@@ -91,43 +105,62 @@
 
 .g-text { text-decoration: underline; text-underline-offset: 4px; font-size: 14px; }
 
-/* Brave steps */
-.g-list { text-align: left; max-width: 30em; margin: 0 auto; padding-left: 22px; display: grid; gap: 10px; font-size: 16px; }
-.g-code { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+/* Welcome: the three parts of setup */
+.g-plan { list-style: none; margin: 40px 0 0; padding: 0; border-top: 1px solid var(--g-fg); }
+.g-plan li { display: grid; grid-template-columns: 56px 1fr; gap: 8px; padding: 20px 0; border-bottom: 1px solid var(--g-fg); }
+.g-plan .g-num { font-size: 14px; padding-top: 3px; }
+.g-plan b { display: block; font-size: 20px; letter-spacing: -0.01em; }
+.g-plan p { margin: 4px 0 0; font-size: 16px; }
+
+/* Browser check result */
+.g-status { display: flex; align-items: flex-start; gap: 14px; border: 1px solid var(--g-fg); border-radius: 14px; padding: 18px 20px; margin-top: 32px; }
+.g-status p { margin: 0; }
+.g-status.ok .g-icon { background: var(--g-fg); color: var(--g-bg); border-radius: 50%; padding: 4px; }
+.g-icon { flex: none; width: 26px; height: 26px; }
+
+/* Numbered instructions */
+.g-steps-list { list-style: none; counter-reset: g-step; margin: 32px 0 0; padding: 0; display: grid; gap: 18px; }
+.g-steps-list li { counter-increment: g-step; position: relative; padding-left: 48px; min-height: 32px; padding-top: 3px; }
+.g-steps-list li::before {
+  content: counter(g-step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--g-fg);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.g-why { border: 1px solid var(--g-fg); border-radius: 14px; padding: 20px 22px; margin-top: 32px; }
+.g-why p { margin: 6px 0 0; }
+
+.g-tips { list-style: none; margin: 32px 0 0; padding: 0; border-top: 1px solid var(--g-fg); }
+.g-tips li { padding: 18px 0; border-bottom: 1px solid var(--g-fg); }
+
+.g-code { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; vertical-align: middle; }
 .g-code code { font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border: 1px solid var(--g-fg); border-radius: 6px; padding: 3px 8px; overflow-wrap: anywhere; }
 .g-copy { font-size: 13px; border: 1px solid var(--g-fg); border-radius: 999px; padding: 3px 12px; }
 .g-copy:hover { background: var(--g-fg); color: var(--g-bg); }
 
-/* ---------- steps ---------- */
-
-.g-section { border-top: 1px solid var(--g-fg); padding: clamp(48px, 7vw, 88px) 0; }
-.g-steps { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--g-fg); }
-.g-step { padding: 28px 28px 8px 0; }
-.g-step + .g-step { padding-left: 28px; border-left: 1px solid var(--g-fg); }
-.g-num { font-size: 14px; }
-.g-step h3 { margin: 36px 0 10px; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
-.g-step p { margin: 0; font-size: 16px; }
-.g-note { margin: 40px 0 0; font-size: 15px; max-width: 40em; }
-
 /* ---------- footer ---------- */
 
-.g-footer { border-top: 1px solid var(--g-fg); padding: 32px 0 44px; font-size: 15px; }
+.g-footer { border-top: 1px solid var(--g-fg); padding: 28px 0 40px; font-size: 15px; }
 .g-footer .g-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 32px; }
 .g-footer nav { display: flex; flex-wrap: wrap; gap: 24px; margin-left: auto; }
 .g-footer nav a:hover { text-decoration: underline; text-underline-offset: 4px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .g-btn, .g-nav a::after { transition: none; }
+  .g-btn, .g-nav a::after, .g-progress span { transition: none; }
 }
 
 @media (max-width: 640px) {
   .gate { font-size: 16px; }
-  .g-nav { gap: 18px; }
-  .g-nav a:first-child { display: none; }
-  .g-btn { height: 48px; padding: 0 20px; white-space: normal; text-align: center; }
-  .g-steps { grid-template-columns: 1fr; }
-  .g-step { padding: 24px 0; }
-  .g-step + .g-step { padding-left: 0; border-left: 0; border-top: 1px solid var(--g-fg); }
-  .g-step h3 { margin-top: 16px; }
+  .g-btn { min-height: 48px; padding: 10px 20px; }
+  .g-plan li { grid-template-columns: 40px 1fr; }
   .g-footer nav { margin-left: 0; }
 }
