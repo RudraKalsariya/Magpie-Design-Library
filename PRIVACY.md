@@ -1,6 +1,6 @@
 # Magpie privacy policy
 
-_Last updated: 30 November 2026_
+_Last updated: 1 December 2026_
 
 Magpie is a design library that runs on your own computer. This policy explains what happens to your information when you use it. It covers the desktop app and Magpie on the web; the differences for the web version are in [Magpie on the web](#magpie-on-the-web).
 
@@ -38,12 +38,12 @@ These requests go from your computer straight to Anthropic, using your own API k
 
 ## Magpie on the web
 
-Magpie on the web is the same library running in your browser (Chrome, Edge and other Chromium browsers). The website only delivers the app's code. It has no server that receives your files, and it loads no analytics, ads or third-party scripts.
+Magpie on the web is the same library running in your browser (Chrome, Edge and other Chromium browsers). The website delivers the app's code and fetches pasted links for you (below). It has no server that receives your files, and it loads no analytics, ads or third-party scripts.
 
 - **Your files** are saved in the folder you pick on your computer, in exactly the same format as the desktop app. Your browser asks your permission before the site can use that folder, and you can take that permission away in your browser's site settings at any time.
 - **Your settings, including your Anthropic API key,** are stored in your browser's storage for this site on this computer. They are not saved in your library folder and are not sent to us. The key is only sent to Anthropic. The site's security policy blocks the page from connecting anywhere except the site itself and Anthropic's API.
 - **When auto-sorting is on**, your browser sends Anthropic the same things the desktop app does (listed above), straight from your computer.
-- **Pasted links** are saved as bookmarks. Unlike the desktop app, the web version doesn't download the page or its preview image.
+- **Pasted links:** a browser can't read other websites by itself, so the app sends the link's address to the site's link fetcher. The fetcher downloads the page's title, description and preview image (or the image or file the link points to) from that website and passes them straight back to your browser, which saves them in your folder. It doesn't log or keep the addresses or anything it downloads. The linked website sees a request from our hosting provider, not from your computer.
 - The hosting provider that serves the site keeps standard request logs (such as IP address and time), as any website's host does. Those logs never contain your files or your key.
 
 To remove everything the web version keeps in your browser, clear this site's data in your browser settings. Your library folder stays where it is.

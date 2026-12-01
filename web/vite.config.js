@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { SECURITY_HEADERS } from './csp.js';
+import { handleLink } from './server/link.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -21,6 +22,24 @@ function checkHeaders() {
   };
 }
 
+// POST /api/link (the link fetcher) runs as a Vercel Function in production.
+// Serve the same code locally so pasting links works in dev and preview too.
+function linkFetcher() {
+  const middleware = async (req, res, next) => {
+    if (req.url.split('?')[0] !== '/api/link') return next();
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const result = await handleLink({ method: req.method, headers: req.headers, body: Buffer.concat(chunks), ip: req.socket.remoteAddress });
+    res.writeHead(result.status, result.headers);
+    res.end(result.body);
+  };
+  return {
+    name: 'link-fetcher',
+    configureServer: (server) => void server.middlewares.use(middleware),
+    configurePreviewServer: (server) => void server.middlewares.use(middleware),
+  };
+}
+
 export default defineConfig({
   // The UI (../public) and the format rules (../shared) are shared with the desktop app.
   server: { fs: { allow: [repo] }, port: 5199 },
@@ -29,5 +48,5 @@ export default defineConfig({
   resolve: { dedupe: ['zod', '@anthropic-ai/sdk'] },
   define: { __MAGPIE_VERSION__: JSON.stringify(version) },
   build: { target: 'es2022', sourcemap: false },
-  plugins: [checkHeaders()],
+  plugins: [checkHeaders(), linkFetcher()],
 });

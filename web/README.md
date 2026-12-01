@@ -1,6 +1,6 @@
 # Magpie on the web
 
-Magpie in the browser. You pick a folder on your computer and everything you add is saved there, in exactly the same format as the desktop app, so either app can open the same library. Nothing is stored on a server.
+Magpie in the browser. You pick a folder on your computer and everything you add is saved there, in exactly the same format as the desktop app, so either app can open the same library. Nothing is stored on a server. The only server code is a small link fetcher (`api/link.js`) that gets pasted links' titles and preview images, because a web page can't read other sites itself.
 
 Works in Chromium browsers (Chrome, Edge, Arc, Opera) on a computer. Safari and Firefox don't support the File System Access API and get a screen pointing to Chrome/Edge or the desktop app. Brave gets steps for turning the API on in `brave://flags`.
 
@@ -53,6 +53,10 @@ web/src/backend/classify.js        Port of src/classify.js: Claude from the brow
 web/src/backend/media.js           Thumbnails and colours with createImageBitmap + OffscreenCanvas
                                    (Sharp's job on desktop): 720px WebP q82 in .thumbs/<id>.webp.
 web/src/backend/fsx.js             Path-based file helpers (read, atomic write, move, rename).
+web/src/backend/links.js           Asks the link fetcher for a page's title and preview image,
+                                   or for the file a link points at.
+web/server/link.js                 The link fetcher: POST /api/link. A Vercel Function in
+web/api/link.js                    production (api/link.js), Vite middleware in dev/preview.
 shared/                            Pure modules for both apps: file-type rules, naming,
                                    the Claude prompt and schema, the font-name parser.
 ```
@@ -64,6 +68,8 @@ The folder handle and settings (API key, model, auto-sort, theme) live in Indexe
 - `csp.js` holds the security headers. `vite preview` sends them, and `vercel.json` must contain the same values (the build fails if they differ). `connect-src` allows only `'self'` and `https://api.anthropic.com`.
 - No third-party scripts, fonts or CDNs. Dependencies are pinned to exact versions.
 - All user text is inserted as text, never HTML (app.js's `el()` helper). SVGs are only drawn through `<img>`/`createImageBitmap`, so scripts inside them can't run.
+- The link fetcher (`server/link.js`) only fetches http(s) on ports 80/443, refuses private, loopback and link-local addresses (checked on the address it actually connects to, on every redirect), only answers the app's own pages (`Sec-Fetch-Site: same-origin`, JSON POST), caps sizes and time, rate-limits per address, and only returns files that are images, videos, fonts or PDFs, as downloads with a sandboxing CSP. It logs and stores nothing, and the link travels in the request body rather than the URL.
+- Links are saved as `.html` bookmark files, not `.url` shortcuts like the desktop app: Chrome doesn't let web pages create, read, move or delete `.url`, `.lnk`, `.local` or `.scf` files. A desktop-made `.url` link is rewritten as `.html` when the web app moves it.
 - Whoever controls this site's code inherits users' folder access, so keep 2FA on GitHub and on the hosting account.
 
 ## Deploy (Vercel)
@@ -76,7 +82,6 @@ The welcome screens link back to the website at `https://magpie-library.vercel.a
 
 ## Not in the prototype yet
 
-- **Links:** saved as bookmarks with their address only. A web page can't fetch other sites, so there's no page title or preview image yet. A small link proxy (with SSRF protection, rate limits and size caps) would add them.
 - **PDF thumbnails** (pdf.js). PDFs open in Chrome's viewer but show a "PDF" tile in the grid, the same as on desktop.
 - **Two apps at once:** if the desktop app changes `.library.json` while the web tab is in the background, the tab reloads it when you come back. Changes made in both at the same moment aren't merged: the later save wins.
 - **Installable PWA**, and a "recent libraries" list for Switch library.

@@ -2,17 +2,16 @@
 // at it, asks the sorter where it goes, and files it into that folder.
 // A port of ../../../src/ingest.js for the browser.
 //
-// Differences from the desktop app, all because a web page can't fetch other
-// sites (CORS, and the page's CSP allows only Anthropic):
-// - A pasted link is saved as a bookmark with its address only: no page title
-//   or preview image yet. A small link proxy can add those later.
-// - A pasted link to an image is saved as a bookmark, not downloaded.
+// A web page can't fetch other sites (CORS), so pasted links go through this
+// site's link fetcher (./links.js) for the page title and preview image, or for
+// the file itself when the link points at an image, video, font or PDF.
 
 import * as fsx from './fsx.js';
 import * as store from './store.js';
 import { aiEnabled } from './settings.js';
 import { classify, classifyFont, AIUnavailableError } from './classify.js';
 import { lookAtImage, blobToBase64 } from './media.js';
+import { unfurl, download } from './links.js';
 import { fontInfo } from '../../../shared/fontname.js';
 import { ruleFor, kindFor, MIME_EXT } from '../../../shared/rules.js';
 import { titleFromName, extOf } from '../../../shared/naming.js';
@@ -128,14 +127,30 @@ async function ingestUrl(url, { target }) {
   const hash = await sha256(`url:${url}`);
   const dup = store.findByHash(hash);
   if (dup) return { item: dup, duplicate: true };
+
+  const meta = await unfurl(url);
+
+  // A direct link to an image, PDF, font or video: download it and treat it like a dropped file.
+  if (meta?.type === 'file') {
+    try {
+      const blob = await download(meta.url);
+      return await ingestFile(new File([blob], meta.name, { type: blob.type || meta.contentType }), { target });
+    } catch {
+      // Keep it as a bookmark instead.
+    }
+  }
+
+  // Otherwise it's a page: keep it as a bookmark with its preview image.
+  const page = meta?.type === 'page' ? meta : {};
   let host = url;
   try {
     host = new URL(url).hostname.replace(/^www\./, '');
   } catch {}
+  const title = page.title || host;
   const id = store.newId();
   // Not a .url shortcut like the desktop app writes: Chrome doesn't allow those (see store.SHELL_FILE).
   const inbox = `${store.INBOX_DIR}/${id}${store.BOOKMARK_EXT}`;
-  await fsx.writeFile(inbox, store.bookmarkHtml(url, host));
+  await fsx.writeFile(inbox, store.bookmarkHtml(url, title));
   const item = newItem({
     id,
     kind: 'link',
@@ -143,11 +158,11 @@ async function ingestUrl(url, { target }) {
     ext: store.BOOKMARK_EXT,
     hash,
     url,
-    site: host,
-    pageTitle: '',
-    pageDescription: '',
-    previewUrl: '',
-    title: host,
+    site: page.siteName || host,
+    pageTitle: page.title || '',
+    pageDescription: page.description || '',
+    previewUrl: page.image || '',
+    title,
     target: target || undefined,
   });
   store.addItem(item);
@@ -190,11 +205,18 @@ async function look(item, srcRel, forAI) {
 
   if (item.kind === 'link') {
     const blocks = [];
+    let patch = {};
     if (item.thumb && forAI) {
-      // Re-sorting a link the desktop app saved: reuse its preview image.
+      // Re-sorting: reuse the preview we already downloaded.
       try {
         const data = await blobToBase64(await fsx.readFile(item.thumb));
         blocks.push({ type: 'image', source: { type: 'base64', media_type: 'image/webp', data } });
+      } catch {}
+    } else if (item.previewUrl && !item.thumb) {
+      try {
+        const looked = await lookAtImage(await download(item.previewUrl), item.id, { forAI });
+        patch = looked.patch;
+        if (looked.block) blocks.push(looked.block);
       } catch {}
     }
     const context = [
@@ -206,7 +228,7 @@ async function look(item, srcRel, forAI) {
       .filter(Boolean)
       .join('\n');
     blocks.push({ type: 'text', text: context });
-    return { patch: {}, blocks, context: '' };
+    return { patch, blocks, context: '' };
   }
 
   if (item.kind === 'font') {
@@ -324,13 +346,21 @@ export function resort(id) {
 export async function backfillThumbnails() {
   const todo = [];
   for (const item of store.allItems()) {
-    if (item.kind !== 'image' || item.status !== 'ready' || !item.file) continue;
+    if (item.status !== 'ready' || !item.file) continue;
+    if (item.kind === 'link') {
+      // Links saved before the web app could fetch pages, or whose preview is gone.
+      if (!item.previewUrl && item.pageTitle) continue;
+    } else if (item.kind !== 'image') continue;
     if (item.thumb && (await fsx.exists(item.thumb))) continue;
     todo.push(item);
   }
   const count = todo.length;
   const worker = async () => {
     for (let item = todo.shift(); item; item = todo.shift()) {
+      if (item.kind === 'link') {
+        await backfillLink(item);
+        continue;
+      }
       try {
         const { patch } = await lookAtImage(await fsx.readFile(item.file), item.id, { svg: item.ext === '.svg', forAI: false });
         store.updateItem(item.id, { thumb: patch.thumb, width: item.width || patch.width, height: item.height || patch.height, colors: item.colors?.length ? item.colors : patch.colors });
@@ -341,4 +371,29 @@ export async function backfillThumbnails() {
   };
   await Promise.all([worker(), worker()]);
   return count;
+}
+
+/** Fetches a saved link's page details (if it has none yet) and its preview image. */
+async function backfillLink(item) {
+  const patch = {};
+  if (!item.pageTitle && !item.previewUrl) {
+    const page = await unfurl(item.url);
+    if (page?.type !== 'page') return;
+    Object.assign(patch, {
+      pageTitle: page.title || '',
+      pageDescription: page.description || '',
+      previewUrl: page.image || '',
+      site: page.siteName || item.site,
+    });
+    // Only replace the title if it's still the bare site name it was saved with.
+    if (page.title && (!item.title || item.title === item.site)) patch.title = page.title;
+  }
+  const previewUrl = patch.previewUrl ?? item.previewUrl;
+  if (previewUrl) {
+    try {
+      const { patch: looked } = await lookAtImage(await download(previewUrl), item.id, { forAI: false });
+      Object.assign(patch, { thumb: looked.thumb, width: looked.width, height: looked.height, colors: looked.colors });
+    } catch {}
+  }
+  if (Object.keys(patch).length) store.updateItem(item.id, patch);
 }
