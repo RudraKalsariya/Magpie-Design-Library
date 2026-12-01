@@ -46,7 +46,8 @@ store.events.on('file-written', (rel) => forgetUrl(rel));
 
 async function publicItem(item) {
   const { hash, inbox, ...rest } = item;
-  const [src, thumbSrc] = await Promise.all([urlFor(item.file || item.inbox), urlFor(item.thumb)]);
+  // app.js never opens a link's bookmark file, so don't read it.
+  const [src, thumbSrc] = await Promise.all([urlFor(item.kind === 'link' ? null : item.file || item.inbox), urlFor(item.thumb)]);
   return { ...rest, src, thumbSrc };
 }
 

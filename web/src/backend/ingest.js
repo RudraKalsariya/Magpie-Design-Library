@@ -133,13 +133,14 @@ async function ingestUrl(url, { target }) {
     host = new URL(url).hostname.replace(/^www\./, '');
   } catch {}
   const id = store.newId();
-  const inbox = `${store.INBOX_DIR}/${id}.url`;
-  await fsx.writeFile(inbox, `[InternetShortcut]\r\nURL=${url}\r\n`);
+  // Not a .url shortcut like the desktop app writes: Chrome doesn't allow those (see store.SHELL_FILE).
+  const inbox = `${store.INBOX_DIR}/${id}${store.BOOKMARK_EXT}`;
+  await fsx.writeFile(inbox, store.bookmarkHtml(url, host));
   const item = newItem({
     id,
     kind: 'link',
     inbox,
-    ext: '.url',
+    ext: store.BOOKMARK_EXT,
     hash,
     url,
     site: host,

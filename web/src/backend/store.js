@@ -12,6 +12,28 @@ export const INDEX_FILE = '.library.json';
 export const THUMBS_DIR = '.thumbs';
 export const INBOX_DIR = '.inbox';
 
+// Chrome won't let a web page create, read, move or delete Windows shortcut
+// files (.url, .lnk, .local, .scf): it fails with "Name is not allowed". So the
+// web app saves links as small .html bookmarks that open the page, and rewrites
+// a .url the desktop app saved as .html when it moves that link.
+export const SHELL_FILE = /\.(url|lnk|local|scf)$/i;
+export const BOOKMARK_EXT = '.html';
+
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+/** A bookmark file: opening it in any browser goes to the page. */
+export function bookmarkHtml(url, title) {
+  const href = /^https?:\/\//i.test(url) ? escapeHtml(url) : '#';
+  return [
+    '<!doctype html>',
+    '<meta charset="utf-8">',
+    `<title>${escapeHtml(title || url)}</title>`,
+    `<meta http-equiv="refresh" content="0; url=${href}">`,
+    `<a href="${href}">${escapeHtml(url)}</a>`,
+    '',
+  ].join('\n');
+}
+
 // ---------- events ----------
 
 const listeners = new Map();
@@ -317,8 +339,16 @@ export const relPath = (item) => item.file || item.inbox;
 export async function placeFile(item, sourceRel, categoryName) {
   const cat = state.categories[categoryName];
   const base = `${slugify(item.title) || 'item'}-${item.id.slice(0, 6)}`;
-  const dest = await uniquePath(cat.folder, base, item.ext, sourceRel);
-  if (sourceRel !== dest) {
+  const rewrite = item.kind === 'link' && SHELL_FILE.test(sourceRel);
+  const ext = rewrite ? BOOKMARK_EXT : item.ext;
+  const dest = await uniquePath(cat.folder, base, ext, sourceRel);
+  if (rewrite) {
+    // A .url from the desktop app: write an .html bookmark instead. The old file
+    // can't be removed from the browser, so it stays where it was.
+    await fsx.writeFile(dest, bookmarkHtml(item.url, item.title));
+    item.ext = ext;
+    events.emit('files-moved', [[sourceRel, dest]]);
+  } else if (sourceRel !== dest) {
     await fsx.moveFile(sourceRel, dest);
     events.emit('files-moved', [[sourceRel, dest]]);
   }
@@ -350,7 +380,8 @@ export async function pruneIfEmpty(name) {
 export async function deleteItem(id) {
   const item = state.items[id];
   if (!item) throw httpError(404, 'Item not found');
-  for (const p of [relPath(item), item.thumb]) if (p) await fsx.remove(p);
+  // A desktop-made .url can't be deleted from the browser (see SHELL_FILE); it's only left on disk.
+  for (const p of [relPath(item), item.thumb]) if (p && !SHELL_FILE.test(p)) await fsx.remove(p);
   delete state.items[id];
   save();
   events.emit('deleted', id);
